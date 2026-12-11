@@ -9,6 +9,7 @@ import { exportBackup, importBackup } from './backup.js';
 import { playlists, exportPlaylists, importPlaylists, openPlaylistsDialog } from './playlists.js';
 import { GAMES, gameOf, getGame } from './games/registry.js';
 import { safePath } from './games/jigsaw.js';
+import { readJoinHash } from './net.js';
 
 const $ = s => document.querySelector(s);
 /** Build DOM safely: text is always set as text, never parsed as HTML; only plain props/attributes. */
@@ -23,7 +24,7 @@ const h = (tag, props = {}, ...kids) => { const e = document.createElement(tag);
     else e.setAttribute(k, v);
   }
   e.append(...kids.flat().filter(x => x != null && x !== false)); return e; };
-const APP_VERSION = '2026.11.28-r7';                // shown in Settings so you can tell an update has arrived
+const APP_VERSION = '2026.12.11-r9';                // shown in Settings so you can tell an update has arrived
 const randSeed = () => (Math.random()*2**31)|0;
 const SIZES = [[6,'Easy'],[12,'Relaxed'],[24,'Challenge'],[48,'Expert']];
 const jigsaw = getGame('jigsaw');
@@ -35,10 +36,10 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 function show(id){
   for(const s of document.querySelectorAll('.screen')) s.classList.toggle('hidden', s.id !== id);
   document.body.classList.toggle('playing', id === 'play');
-  if(id === 'play' && !history.state?.play) history.pushState({play:1}, '');
+  if((id === 'play' || id === 'party') && !history.state?.play) history.pushState({play:1}, '');
   if(id === 'home') refreshHome();
 }
-addEventListener('popstate', () => { if(!$('#play').classList.contains('hidden')) show('home'); });
+addEventListener('popstate', () => { if(!$('#play').classList.contains('hidden')) show('home'); else if(!$('#party').classList.contains('hidden')) partyLeave?.(); });
 
 let onDlgClose = null, dlgOpener = null;
 function dialog(...nodes){
@@ -135,6 +136,7 @@ const KEYS = {
   freecell: 'Arrow keys move between piles, Enter plays a card, H for a hint, U to undo.',
   memory: 'Arrow keys move between cards, Enter turns a card over, H for help.',
   trivia: 'Press 1, 2, 3 or 4 to answer, Enter or N for the next question, H for 50:50.',
+  wordbuild: 'Type the letters, Backspace takes one back, Enter checks, Escape clears, 0 shuffles, ? for help.',
 };
 let active = null, thumbURL = null, starting = false;
 const hooks = {
@@ -350,7 +352,23 @@ function checkIncoming(){
       h('button', { class:'primary', autofocus:true, onclick: () => { closeDialog(); startGame(recipe, { embed: got.img }); } }, 'Start playing'),
       h('button', { class:'secondary', onclick: () => { closeDialog(); history.replaceState(null, '', location.pathname + location.search); } }, 'Maybe later')));
 }
-addEventListener('hashchange', () => checkBackupLink() || checkIncoming());
+// ---------------- play together (quiz night over WebRTC; loaded only when used) ----------------
+let partyLeave = null;
+const partyUI = () => ({ h, dialog, closeDialog, toast, announce, settings, qrCanvas, copy,
+  show: (id, { title, onLeave }) => { $('#partyTitle').textContent = title; partyLeave = onLeave; show('party'); $('#partyStage').focus?.(); return $('#partyStage'); },
+  onExit: () => { partyLeave = null; if(history.state?.play) history.back(); else show('home'); } });
+$('#partyLeave').onclick = () => dialog(h('h2', {}, 'Leave quiz night?'), h('div', { class:'stack' },
+  h('button', { class:'primary', autofocus:true, onclick: () => { closeDialog(); partyLeave?.(); } }, 'Yes, leave'),
+  h('button', { class:'secondary', onclick: closeDialog }, 'Stay')));
+$('#partyHost').onclick = async () => (await import('./party.js')).openPartyHost(partyUI());
+$('#partyJoin').onclick = async () => (await import('./party.js')).openPartyJoin(partyUI(), null);
+function checkPartyLink(){
+  const j = readJoinHash(); if(!j) return false;
+  history.replaceState(null, '', location.pathname + location.search);      // the room password leaves the address bar
+  import('./party.js').then(m => m.openPartyJoin(partyUI(), j.password ? j : null));
+  return true;
+}
+addEventListener('hashchange', () => checkPartyLink() || checkBackupLink() || checkIncoming());
 
 // ---------------- choosing a jigsaw ----------------
 function chooseSize(then){
@@ -394,8 +412,8 @@ function guardNew(id, go){
 }
 $('#todayBtn').onclick = () => guardNew('jigsaw', () => startGame(today$()));
 // Daily games: the date (and the game) pick the seed, so everyone gets the same game today.
-const DAILY = ['solitaire', 'tiles', 'words', 'sudoku', 'trivia'];
-const DAILY_OPTS = { solitaire: { draw: 1 }, sudoku: { level: 'easy' }, words: { size: 10, theme: 'any' }, tiles: { layout: 'gentle' }, trivia: { length: 10, topic: 'any' } };
+const DAILY = ['solitaire', 'tiles', 'words', 'wordbuild', 'sudoku', 'trivia'];
+const DAILY_OPTS = { solitaire: { draw: 1 }, sudoku: { level: 'easy' }, words: { size: 10, theme: 'any' }, tiles: { layout: 'gentle' }, trivia: { length: 10, topic: 'any' }, wordbuild: { level: 'gentle' } };
 function startDaily(g){
   const seed = ([...(today() + g.id)].reduce((a,c) => Math.imul(a ^ c.charCodeAt(0), 16777619), 2166136261)) >>> 1;
   const opts = { ...Object.fromEntries((g.options||[]).map(o => [o.key, o.default])), ...(settings.get()['opts_' + g.id] || {}), ...(DAILY_OPTS[g.id] || {}) };
@@ -743,7 +761,11 @@ async function refreshHome(){
 applyLook();
 renderGameTiles();
 show('home');
-if(!checkBackupLink()) checkIncoming();
+// a reload during quiz night rejoins the same game (host reopens the room; players keep their scores)
+let partyResumed = false;
+try{ partyResumed = !location.hash && !!(sessionStorage.getItem('fp-party-host') || sessionStorage.getItem('fp-party-guest')); }catch(_){}
+if(partyResumed) import('./party.js').then(m => m.resumeParty(partyUI()) || show('home'));
+else if(!checkPartyLink() && !checkBackupLink()) checkIncoming();
 if('serviceWorker' in navigator && location.protocol === 'https:'){
   const hadController = !!navigator.serviceWorker.controller; let reloaded = false;
   // a new version took over: reload once so the update shows immediately (never on the very first install)

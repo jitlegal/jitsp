@@ -22,6 +22,8 @@
 <link rel="stylesheet" href="css/cards2.css">
 <link rel="stylesheet" href="css/memory.css">
 <link rel="stylesheet" href="css/trivia.css">
+<link rel="stylesheet" href="css/wordbuild.css">
+<link rel="stylesheet" href="css/party.css">
 <!-- Third-party code from CDN only, pinned + integrity-checked -->
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"
         integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous" defer></script>
@@ -74,6 +76,12 @@
     <button class="tile hidden" id="familyBtn"><span aria-hidden="true">👪</span>Family album</button>
   </section>
 
+  <h2 class="section" id="togetherHeading">Play together</h2>
+  <section class="tiles" aria-labelledby="togetherHeading">
+    <button class="tile" id="partyHost"><span aria-hidden="true">🎉</span>Host a quiz night</button>
+    <button class="tile" id="partyJoin"><span aria-hidden="true">📲</span>Join a game</button>
+  </section>
+
   <h2 class="section" id="gamesHeading">More to enjoy</h2>
   <section class="tiles" id="gameTiles" aria-labelledby="gamesHeading">
     <button class="tile" id="albumBtn"><span aria-hidden="true">🖼️</span>My scrapbook</button>
@@ -102,6 +110,15 @@
   <div id="stage"></div>
   <button id="thumbBtn" class="hidden" aria-label="Show the finished picture faintly on the board"><img id="thumb" alt=""></button>
   <div id="tip" class="tip hidden" role="note"></div>
+</section>
+
+<!-- ================= PLAY TOGETHER ================= -->
+<section id="party" class="screen hidden" aria-labelledby="partyTitle">
+  <nav class="bar" aria-label="Quiz night controls">
+    <button id="partyLeave" aria-label="Leave"><span aria-hidden="true">🏠</span><span class="lbl" aria-hidden="true"> Leave</span></button>
+    <span id="partyTitle" class="pq-title">Quiz night</span>
+  </nav>
+  <div id="partyStage" class="pq-stage" aria-live="off"></div>
 </section>
 
 <!-- ================= DIALOGS ================= -->

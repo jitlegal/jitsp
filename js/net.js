@@ -8,7 +8,11 @@ export const TRYSTERO_URL = 'https://cdn.jsdelivr.net/npm/trystero@0.27.0/+esm';
 export const RELAYS = ['wss://relay.primal.net', 'wss://relay.nostr.net', 'wss://nostr-pub.wellorder.net', 'wss://relay.snort.social', 'wss://relay.nostr.com'];
 const APP = 'family-puzzles', MAX_BYTES = 16384, MAX_PLAYERS = 12, MAX_PENDING = 5, TIMEOUT_MS = 20000;
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';           // no 0/O/1/I/L
-const INTERNAL = new Set(['hello', 'knock', 'welcome', 'deny', 'bye']);
+const INTERNAL = new Set(['hello', 'knock', 'welcome', 'deny', 'bye', 'full']);
+export const MAX_GUESTS = MAX_PLAYERS - 1;
+const PID = /^[A-Za-z0-9_-]{8,32}$/;
+/** A random player id that stays the same across reconnects (kept by the caller). */
+export const newPid = () => b64u(rnd(12));
 export const FAIL_TEXT = 'Can’t connect — try both on Wi-Fi';
 
 const rnd = n => crypto.getRandomValues(new Uint8Array(n));
@@ -84,16 +88,20 @@ function emitter(){ const ls = new Map(); return {
   emit(t, ...a){ ls.get(t)?.forEach(cb => { try{ cb(...a); }catch(e){ console.error(e); } }); } }; }
 
 /** Host a game. Returns { code, password, joinLink, transport, onJoinRequest, approve, deny, send, on, onPeers, peers, close }. */
-export function createRoom({ game = '', hostName = 'Host', transport = 'trystero' } = {}){
-  const code = newCode(), password = b64u(rnd(16)), open = TRANSPORTS[transport];
+export function createRoom({ game = '', hostName = 'Host', transport = 'trystero', code: reuseCode = null, password: reusePw = null } = {}){
+  // a host that reloads can reopen the same room (same code + password), so players reconnect by themselves
+  const reuse = normalizeCode(reuseCode) && typeof reusePw === 'string' && /^[A-Za-z0-9_-]{22}$/.test(reusePw);
+  const code = reuse ? normalizeCode(reuseCode) : newCode(), password = reuse ? reusePw : b64u(rnd(16)), open = TRANSPORTS[transport];
   const allowed = new Set(), em = emitter(), players = new Map(), pending = new Map();
   let reqCb = () => {};
   const main = open(chan(code), password), lobby = open(chan(code, true), lobbyPass(code));
   const peersChanged = () => em.emit('@peers', [...players.values()]);
   const send = endpoint(main, allowed, (t, d, from) => {
     if(t === 'hello'){
-      if(players.has(from) || players.size >= MAX_PLAYERS - 1) return;
-      players.set(from, { id: from, name: cleanName(d?.name) });
+      const pid = typeof d?.pid === 'string' && PID.test(d.pid) ? d.pid : from;
+      for(const [id, p] of players) if(p.pid === pid && id !== from) players.delete(id);   // same player on a new connection
+      if(!players.has(from) && players.size >= MAX_GUESTS){ send('full', { max: MAX_GUESTS }, from); return; }
+      players.set(from, { id: from, name: cleanName(d?.name), pid });
       send('hello', { host: true, name: cleanName(hostName), game: String(game).slice(0, 40) }, from); peersChanged();
     } else if(t === 'bye'){ if(players.delete(from)) peersChanged(); }
     else if(players.has(from) && !INTERNAL.has(t)) em.emit(t, d, players.get(from));
@@ -118,21 +126,24 @@ export function createRoom({ game = '', hostName = 'Host', transport = 'trystero
 }
 
 /** Join a game. password → direct; code only → host must approve.
- *  status: 'connecting' | 'waiting-approval' | 'connected' | 'host-left' | 'denied' | 'failed' */
-export function joinRoom({ code, password = null, name = 'Guest', transport = 'trystero' } = {}){
+ *  status: 'connecting' | 'waiting-approval' | 'connected' | 'host-left' | 'denied' | 'full' | 'failed' | 'left' */
+export function joinRoom({ code, password = null, name = 'Guest', transport = 'trystero', pid = null } = {}){
+  pid = typeof pid === 'string' && PID.test(pid) ? pid : null;
   code = normalizeCode(code); const open = TRANSPORTS[transport], allowed = new Set(), em = emitter();
-  const g = { status: 'connecting', host: null, transport, error: null };
+  const g = { status: 'connecting', host: null, transport, error: null, password: null };
   const set = s => { if(g.status !== s){ g.status = s; em.emit('@status', s); } };
   let main = null, lobby = null, timer = null, gone = false, send = () => {};
   const arm = () => { clearTimeout(timer); timer = setTimeout(() => { if(g.status === 'connecting'){ g.error = FAIL_TEXT; set('failed'); } }, TIMEOUT_MS); };
   const connect = pw => {
+    g.password = pw;                                  // kept by the caller so a reload can rejoin directly
     main = open(chan(code), pw);
     send = endpoint(main, allowed, (t, d, from) => {
       if(t === 'hello' && d?.host === true && (!g.host || g.host.id === from)){
         g.host = { id: from, name: cleanName(d.name), game: String(d.game || '').slice(0, 40) }; clearTimeout(timer); set('connected');
-      } else if(g.host && from === g.host.id){ if(t === 'bye'){ g.host = null; set('host-left'); } else if(!INTERNAL.has(t)) em.emit(t, d, g.host); }
+      } else if(t === 'full' && !g.host){ clearTimeout(timer); g.error = 'This game is full.'; set('full'); }
+      else if(g.host && from === g.host.id){ if(t === 'bye'){ g.host = null; set('host-left'); } else if(!INTERNAL.has(t)) em.emit(t, d, g.host); }
     });
-    main.ev.peer = id => send('hello', { name: cleanName(name) }, id);
+    main.ev.peer = id => send('hello', { name: cleanName(name), ...(pid ? { pid } : {}) }, id);
     main.ev.leave = id => { if(g.host?.id === id){ g.host = null; set('host-left'); } };   // host coming back re-hellos → connected
   };
   if(!code){ g.error = 'That code doesn’t look right.'; g.status = 'failed'; }
