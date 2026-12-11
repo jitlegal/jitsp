@@ -4,12 +4,14 @@ import { gridFor } from './engine.js';
 import { settings, current, album, streak, gameStreak, today, dayBefore, LS } from './store.js';
 import { publicBase, makeLink, readLink, photoForLink, qrCanvas, shareLink, shareImage, copy, smsHref, mailHref, postcard, QR_MAX } from './share.js';
 import { SCENES, paintScene, sceneName, pickScene } from './scenes.js';
-import { createMusic, STATIONS } from './music.js';
+import { createMusic, STATIONS, PD_YEAR } from './music.js';
+import { MOODS as TUNE_MOODS } from './compose.js';
 import { exportBackup, importBackup } from './backup.js';
 import { playlists, exportPlaylists, importPlaylists, openPlaylistsDialog } from './playlists.js';
 import { GAMES, gameOf, getGame } from './games/registry.js';
 import { safePath } from './games/jigsaw.js';
 import { readJoinHash } from './net.js';
+import * as fam from './family.js';
 
 const $ = s => document.querySelector(s);
 /** Build DOM safely: text is always set as text, never parsed as HTML; only plain props/attributes. */
@@ -24,7 +26,7 @@ const h = (tag, props = {}, ...kids) => { const e = document.createElement(tag);
     else e.setAttribute(k, v);
   }
   e.append(...kids.flat().filter(x => x != null && x !== false)); return e; };
-const APP_VERSION = '2026.12.11-r13';                // shown in Settings so you can tell an update has arrived
+const APP_VERSION = '2026.12.11-r14';                // shown in Settings so you can tell an update has arrived
 const randSeed = () => (Math.random()*2**31)|0;
 const SIZES = [[6,'Easy'],[12,'Relaxed'],[24,'Challenge'],[48,'Expert']];
 const jigsaw = getGame('jigsaw');
@@ -157,7 +159,7 @@ const hooks = {
 function saveProgress(){ if(!active) return; current.saveState(active.game.id, active.inst.state(), active.seconds, active.inst.progress()); }
 
 /** Start (or resume) any game from its recipe. source: a ready picture; embed: a photo from a link. */
-async function startGame(recipe, { source, embed, resume, daily } = {}){
+async function startGame(recipe, { source, embed, resume, daily, challenge } = {}){
   if(starting) return; starting = true;
   try{
     const game = gameOf(recipe); if(!game){ toast('Sorry — that game isn’t available here.'); return; }
@@ -186,7 +188,8 @@ async function startGame(recipe, { source, embed, resume, daily } = {}){
     }
     await new Promise(r => requestAnimationFrame(r));
     const inst = game.create($('#stage'), hooks);
-    active = { game, inst, recipe, img, title: game.title(recipe, recipe.f), seconds: resume?.seconds || 0, embed: recipe.src?.t === 'img' ? embed : null, daily: daily || resume?.daily || null };
+    active = { game, inst, recipe, img, title: game.title(recipe, recipe.f), seconds: resume?.seconds || 0, embed: recipe.src?.t === 'img' ? embed : null, daily: daily || resume?.daily || null,
+      challenge: fam.challengeOf(challenge || resume?.challenge), helps: 0 };
     await inst.load(recipe, { image: img, state: resume?.state });
     // toolbar: only the buttons this game supports
     $('#undoBtn').classList.toggle('hidden', !inst.undo);
@@ -195,7 +198,7 @@ async function startGame(recipe, { source, embed, resume, daily } = {}){
     $('#peekBtn').classList.toggle('hidden', !inst.setPeek); $('#peekBtn').setAttribute('aria-pressed', 'false');
     hooks.onZoomable(game.usesPicture && recipe.n >= 49);
     const p = inst.progress(); hooks.onProgress(p.done, p.total);
-    if(!resume) await current.save({ recipe, state: inst.state(), seconds: 0, progress: p, image: blob, daily: active.daily });
+    if(!resume) await current.save({ recipe, state: inst.state(), seconds: 0, progress: p, image: blob, daily: active.daily, challenge: active.challenge });
     $('#toast').classList.add('hidden');
     const focusable = $('#stage').querySelector('[tabindex="0"], canvas, button, [role=grid]');
     focusable?.focus({ preventScroll: true });
@@ -237,7 +240,7 @@ $('#tidyBtn').onclick = () => { if(active?.inst.tidy){ active.inst.tidy(); saveP
 $('#undoBtn').onclick = () => active?.inst.undo?.();
 $('#edgesBtn').onclick = () => { const i = active?.inst; if(!i?.setFilter) return; const on = i.filter !== 'edges'; i.setFilter(on ? 'edges' : null); paintEdges(); saveProgress();
   const info = i.layerInfo(); announce(on ? `Showing only the ${ringName(info.ring).toLowerCase()} pieces — ${info.left} to place. The next ring opens by itself when you finish.` : 'Showing all pieces again.'); };
-$('#helpBtn').onclick = () => active?.inst.help();
+$('#helpBtn').onclick = () => { if(!active) return; active.helps = (active.helps || 0) + 1; active.inst.help(); };   // counted for family challenges (games without their own hint count)
 $('#zoomIn').onclick = () => active?.inst.zoomIn?.();
 $('#zoomOut').onclick = () => active?.inst.zoomOut?.();
 $('#seeAll').onclick = () => active?.inst.showAll?.();
@@ -250,6 +253,8 @@ async function finished(){
   const name = settings.get().name, isDaily = g.game.id === 'jigsaw' && (g.recipe.d === today() || g.recipe.d === dayBefore(today()));
   const st = isDaily ? streak.complete(g.recipe.d) : g.daily && (g.daily === today() || g.daily === dayBefore(today())) ? gameStreak(g.game.id).complete(g.daily) : null;
   current.clear(g.game.id);
+  fam.recordFinish(g, !!st);                              // today's details (Share my day) + this player's challenge result
+  const fp = fam.finishParts(g, !!st);
   const pic = g.img || g.inst.snapshot?.() || null;
   if(pic) g.pic = pic;
   // save to the scrapbook in the background: the celebration should never wait for image encoding
@@ -265,13 +270,15 @@ async function finished(){
       h('h2', {}, name ? `Wonderful, ${name}!` : 'Wonderful!'),
       picEl,
       h('p', { class:'big' }, g.game.finishText(g.recipe, g.seconds, g.inst.stats?.() || {})),
+      fp.block,
       st ? h('p', {}, st.count > 1 ? `🔥 That's ${st.count} days in a row!` : `🔥 Today’s ${isDaily ? 'puzzle' : g.game.id === 'solitaire' ? 'deal' : g.game.noun} is done. See you tomorrow for a new one!`) : null,
       h('div', { class:'stack' },
         h('button', { class:'primary', autofocus:true, onclick: () => shareDialog(g, true) }, '💌 Share with family'),
+        ...fp.buttons,
         h('button', { class:'secondary', onclick: () => { closeDialog(); anotherOfSame(g); } }, `${g.game.emoji} Another ${g.game.noun}`),
         h('button', { class:'secondary', onclick: () => { closeDialog(); show('home'); } }, '🏠 Choose a different game'),
         h('button', { class:'secondary', onclick: closeDialog }, g.game.usesPicture ? '🖼️ Look at the finished picture' : '👀 Look at the finished game')));
-    announce(`Finished! ${g.game.finishText(g.recipe, g.seconds, g.inst.stats?.() || {})}`);
+    announce(`Finished! ${g.game.finishText(g.recipe, g.seconds, g.inst.stats?.() || {})} ${fam.finishSay(g)}`);
     chime(true);
   }, 450);
 }
@@ -344,6 +351,7 @@ function checkIncoming(){
   const got = readLink(); if(!got) return;
   const game = gameOf(got.raw), recipe = game && game.normalize(got.raw);
   if(!recipe){ toast('That link doesn’t open a game this app knows.'); history.replaceState(null, '', location.pathname + location.search); return; }
+  if(fam.incoming(got, recipe, game)) return;             // a family challenge (results checked strictly; bad ones open as a plain game)
   const from = cleanText(got.raw.f, 40), note = cleanText(got.raw.m, 120);
   if(from) recipe.f = from;
   dialog(
@@ -533,16 +541,68 @@ const music = createMusic({
   onState: s => { musicState = s; for(const b of [$('#homeMusic'), $('#playMusic')]){ const on = s === 'playing' || s === 'loading' || (s === 'offline' && music.playing); b.classList.toggle('on', on); b.setAttribute('aria-label', on ? 'Music (playing)' : 'Music'); }
     if(musicPanelOpen) musicDialog(); },
 });
+// Search and 'tune from a word' state survives the sheet re-drawing when a song changes.
+const musicFind = { q:'', results:null, busy:false, msg:'' }, tuneWord = { text:'', mood:'calm' };
+async function runMusicSearch(){
+  const q = musicFind.q.trim(); if(!q || musicFind.busy) return;
+  musicFind.busy = true; musicFind.msg = 'Searching the old records…'; musicDialog();
+  try { musicFind.results = await music.search(q); musicFind.msg = musicFind.results.length ? `Found ${musicFind.results.length} record${musicFind.results.length === 1 ? '' : 's'} for “${q}”.` : `No records found for “${q}”. Try a different word, or just a singer’s last name.`; }
+  catch { musicFind.results = null; musicFind.msg = 'The record library can’t be reached right now. Please try again in a little while.'; }
+  musicFind.busy = false; if(musicPanelOpen){ musicDialog(); document.getElementById('musicFindMsg')?.focus(); }
+}
+function musicFindBlock(){
+  const input = h('input', { id:'musicFindQ', type:'search', value: musicFind.q, autocomplete:'off', enterkeyhint:'search', maxlength:60, 'aria-describedby':'musicFindMsg',
+    oninput: e => { musicFind.q = e.target.value; } });
+  const res = musicFind.results;
+  return [h('h3', { style:'margin:16px 0 0;font:600 20px var(--title)' }, h('span', { 'aria-hidden':'true' }, '🔎 '), 'Find a song or singer'),
+    h('form', { class:'find-row', role:'search', onsubmit: e => { e.preventDefault(); runMusicSearch(); } },
+      h('label', { class:'field', for:'musicFindQ' }, `Song name, singer or word (records from 1900–${PD_YEAR})`), input,
+      h('button', { type:'submit', disabled: musicFind.busy }, musicFind.busy ? 'Searching…' : 'Search')),
+    h('p', { id:'musicFindMsg', class:'muted', tabindex:'-1', 'aria-live':'polite' }, musicFind.msg),
+    res && res.length ? h('ul', { class:'find-list', 'aria-label':'Records found' }, res.map((r, i) => {
+      const kept = playlists.isKept(r), playingThis = music.playing && music.nowPlayingRef?.id === r.id;
+      return h('li', {},
+        h('button', { class: playingThis ? 'secondary on' : 'secondary', 'data-k': 'play-' + r.id, 'aria-pressed': String(playingThis),
+          onclick: () => { music.playPlaylist(res, i); announce(`Playing ${r.title}.`); } },
+          h('span', { 'aria-hidden':'true' }, '▶ '), h('b', {}, r.title), h('small', {}, [r.artist, r.year].filter(Boolean).join(' · '))),
+        h('button', { class: kept ? 'secondary keep on' : 'secondary keep', 'data-k': 'keep-' + r.id, 'aria-pressed': String(kept), 'aria-label': `Keep ${r.title}`,
+          onclick: () => { if(playlists.isKept(r)) playlists.unkeep(r); else { playlists.keep(r); music.cacheIfKept?.(r); } announce(playlists.isKept(r) ? 'Kept in your playlist.' : 'Removed from kept songs.'); musicDialog(); } },
+          kept ? '♥' : '♡'));
+    })) : null];
+}
+function tuneWordBlock(){
+  const cur = music.word;
+  const input = h('input', { id:'tuneWord', type:'text', value: tuneWord.text || cur, autocomplete:'off', maxlength:40, enterkeyhint:'go', 'aria-describedby':'tuneWordHelp',
+    oninput: e => { tuneWord.text = e.target.value; } });
+  const go = () => { const w = (tuneWord.text || cur).trim(); if(!w){ toast('Type a word first — a name, a date, anything!'); $('#tuneWord')?.focus(); return; }
+    music.setWord(w, tuneWord.mood); tuneWord.text = ''; announce(`Playing tunes made from “${music.word}”.`); musicDialog(); };
+  return [h('h3', { style:'margin:16px 0 0;font:600 20px var(--title)' }, h('span', { 'aria-hidden':'true' }, '✏️ '), 'Make a tune from any word'),
+    h('p', { id:'tuneWordHelp', class:'muted' }, 'Type a name, a birthday or any word. The same word always makes the same tunes — on any phone — so you can share it with family.'),
+    h('form', { class:'find-row', onsubmit: e => { e.preventDefault(); go(); } },
+      h('label', { class:'field', for:'tuneWord' }, 'Your word'), input,
+      h('div', { class:'chips tune-moods', role:'group', 'aria-label':'Kind of tune' }, TUNE_MOODS.map(m => h('button', { type:'button', class: m.id === tuneWord.mood ? 'on' : '', 'aria-pressed': String(m.id === tuneWord.mood), 'data-k':'mood-' + m.id,
+        onclick: () => { tuneWord.mood = m.id; if(music.word) music.setWord(music.word, m.id); musicDialog(); } }, h('span', { 'aria-hidden':'true' }, (m.id === tuneWord.mood ? '✓ ' : '') + m.emoji + ' '), m.name))),
+      h('button', { type:'submit' }, '▶ Play my tune')),
+    cur ? h('p', {}, `Now making tunes from “${cur}”. `, h('button', { class:'linkish', style:'color:var(--ink)', onclick: () => { music.setWord(''); announce('Back to a new tune for each puzzle.'); musicDialog(); } }, 'Stop using this word')) : null];
+}
 function musicDialog(){
+  // Keep the reader's place when the sheet re-draws (a song changed while it was open).
+  const wasOpen = musicPanelOpen && !$('#dlg').classList.contains('hidden'), ae = document.activeElement, sheet = $('#dlg .sheet');
+  const focusKey = wasOpen && $('#dlgBody').contains(ae) ? (ae.dataset.k || ae.id || ae.textContent) : null, top = wasOpen ? sheet.scrollTop : 0;
   musicPanelOpen = true; onDlgClose = () => { musicPanelOpen = false; };
+  buildMusicDialog();
+  if(wasOpen){ sheet.scrollTop = top; if(focusKey){ const el = [...$('#dlgBody').querySelectorAll('button,input,a,[tabindex]')].find(e => (e.dataset.k || e.id || e.textContent) === focusKey); el?.focus({ preventScroll:true }); } }
+}
+function buildMusicDialog(){
   const on = music.playing || musicState === 'loading';
   const vol = h('input', { type:'range', min:0, max:1, step:.05, value: music.volume, 'aria-label':'Volume', 'aria-valuetext': `${Math.round(music.volume*100)} percent`,
     oninput: e => { music.setVolume(+e.target.value); e.target.setAttribute('aria-valuetext', `${Math.round(+e.target.value*100)} percent`); } });
-  const groups = [['', STATIONS.filter(s => s.group !== 'nostalgia')], ['Nostalgia: real records from 1900–1925', STATIONS.filter(s => s.group === 'nostalgia')]].filter(([,l]) => l.length);
+  const groups = [['', STATIONS.filter(s => s.group !== 'nostalgia')], [`Nostalgia: real records from 1900–${PD_YEAR}`, STATIONS.filter(s => s.group === 'nostalgia' && (!s.season || s.season === new Date().getMonth() + 1))]].filter(([,l]) => l.length);
   const nowBlock = nowPlaying && on ? h('div', { class:'now record' },
       nowPlaying.image && /^https:\/\/archive\.org\//.test(nowPlaying.image) ? h('img', { src: nowPlaying.image, alt:'The original record label', loading:'lazy', onerror: e => e.target.remove() }) : null,
       h('div', {}, h('small', { class:'muted' }, musicState === 'loading' ? 'Finding a record…' : 'Now playing'),
         h('b', {}, nowPlaying.title), h('span', {}, [nowPlaying.artist, nowPlaying.year].filter(Boolean).join(' · ')),
+        nowPlaying.recorded ? h('small', {}, `Recorded ${nowPlaying.recorded}`) : null,
         nowPlaying.url && /^https:\/\/archive\.org\//.test(nowPlaying.url) ? h('div', {}, h('a', { href: nowPlaying.url, target:'_blank', rel:'noopener noreferrer' }, 'About this record')) : null)) : null;
   const keepBtn = on && music.nowPlayingRef ? (() => { const ref = music.nowPlayingRef, kept = playlists.isKept(ref);
       return h('button', { class: kept ? 'secondary on' : 'secondary', 'aria-pressed': String(kept),
@@ -553,8 +613,11 @@ function musicDialog(){
       h('button', { class: on ? 'on' : '', 'aria-pressed': String(on), onclick: () => on ? music.stop() : music.play() }, on ? 'Turn off' : 'Turn on')),
     musicState === 'offline' ? h('p', { class:'muted' }, '📻 The old records can’t be reached right now, so gentle made-up music is playing instead. It will try again soon.') : null,
     nowBlock,
-    on ? h('div', { class:'share-btns', style:'margin-top:10px' }, h('button', { class:'secondary', onclick: () => music.next() }, '⏭️ Next song'), keepBtn) : null,
+    on ? h('div', { class:'share-btns', style:'margin-top:10px' }, h('button', { class:'secondary', onclick: () => music.next() }, '⏭️ Next song'), keepBtn,
+      music.nowPlayingRef?.k === 'r' ? h('button', { class:'secondary', 'data-k':'never', onclick: () => { const r = music.nowPlayingRef; if(!r) return; playlists.isKept(r) && playlists.unkeep(r); music.neverPlay(r.id); announce('Okay — that record will never play again.'); } },
+        h('span', { 'aria-hidden':'true' }, '🚫 '), 'Never play this again') : null) : null,
     h('button', { class:'secondary', style:'margin-top:10px;width:100%', onclick: () => { musicPanelOpen = false; openPlaylistsDialog({ dialog, closeDialog, h, toast, announce, music }); } }, '📋 My playlists'),
+    musicFindBlock(), tuneWordBlock(),
     groups.map(([label, list]) => [h('h3', { style:'margin:16px 0 0;font:600 20px var(--title)' }, label || 'Made for you'),
       h('div', { class:'stations chips', role:'group', 'aria-label': label || 'Music stations' }, list.map(st => h('button', { class: st.id === music.station ? 'on' : '', 'aria-pressed': String(st.id === music.station), onclick: () => music.play(st.id) },
         h('b', {}, h('span', { 'aria-hidden':'true' }, `${st.emoji} `), st.name), h('small', {}, st.blurb))))]),
@@ -597,6 +660,7 @@ $('#openSettings').onclick = () => {
     toggle('sounds', true, false, 'Click sounds when something fits'),
     h('div', { class:'switch' }, h('span', {}, 'Music'), h('button', { onclick: musicDialog }, 'Choose…')),
     h('div', { class:'switch' }, h('span', {}, 'Back up or move my games'), h('button', { onclick: backupDialog }, 'Open…')),
+    fam.installRow(),
     h('div', { class:'switch' }, h('span', {}, 'Ideas, problems or kind words'), h('button', { onclick: ideaDialog }, '💡 Share an idea')),
     isIOS && !installed() ? h('div', { class:'card keep-safe', style:'margin-top:14px' }, h('h3', {}, 'Keep everything safe'), h('p', {}, 'Safari may clear saved games after a week away. Add this app to your Home Screen to keep your games, scrapbook and songs: tap the Share button, then “Add to Home Screen”.')) : null,
     h('details', { style:'margin-top:16px' }, h('summary', { style:'font-weight:700;cursor:pointer;min-height:44px' }, 'Accessibility'),
@@ -748,6 +812,7 @@ async function refreshHome(){
     return h('button', { class: 'daily-tile' + (done ? ' done' : ''), 'aria-label': `Today's ${g.name}: ${said}`, onclick: () => startDaily(g) },
       h('span', { class:'emoji', 'aria-hidden':'true' }, g.emoji), h('b', { 'aria-hidden':'true' }, g.name), note ? h('span', { class:'note', 'aria-hidden':'true' }, note) : null); }));
   renderGameTiles();
+  fam.refreshFamily();
   const saved = current.all().filter(c => gameOf(c.recipe));
   $('#continueCard').classList.toggle('hidden', !saved.length);
   const urls = [];
@@ -768,6 +833,8 @@ async function refreshHome(){
 
 // ---------------- start-up ----------------
 applyLook();
+fam.initFamily({ h, dialog, closeDialog, toast, announce, daily: DAILY,
+  play: (recipe, opts) => guardNew(gameOf(recipe)?.id, () => startGame(recipe, opts)) });
 renderGameTiles();
 show('home');
 // a reload during quiz night rejoins the same game (host reopens the room; players keep their scores)

@@ -43,9 +43,9 @@ function saves(){
 }
 const imgKey = (id, e) => e && e.legacyImg ? 'current' : 'current.' + id;
 export const current = {
-  async save({recipe, state, seconds, progress, image, daily}){
+  async save({recipe, state, seconds, progress, image, daily, challenge}){
     const g = recipe.g || 'jigsaw', all = saves();
-    all[g] = { g, recipe, state, seconds, progress: progress || null, daily: daily || null, sv: 2, at: Date.now() };
+    all[g] = { g, recipe, state, seconds, progress: progress || null, daily: daily || null, ...(challenge ? { challenge } : {}), sv: 2, at: Date.now() };
     LS.set(SAVES, all);
     if(image) await tx('images','readwrite', s => s.put(image, 'current.' + g)).catch(()=>{});
   },
@@ -57,6 +57,13 @@ export const current = {
   async image(id){ const e = saves()[id]; try{ return await tx('images','readonly', s => s.get(imgKey(id, e))); }catch(_){ return null; } },
   clear(id){ const all = saves(), e = all[id]; delete all[id]; LS.set(SAVES, all);
     tx('images','readwrite', s => s.delete(imgKey(id, e))).catch(()=>{}); },
+};
+
+// ---------- small extras kept beside the pictures (e.g. the photo of a family challenge) ----------
+export const extras = {
+  async put(key, v){ try{ await tx('images','readwrite', s => s.put(v, 'x.' + key)); }catch(_){} },
+  async get(key){ try{ return await tx('images','readonly', s => s.get('x.' + key)); }catch(_){ return null; } },
+  del(key){ tx('images','readwrite', s => s.delete('x.' + key)).catch(()=>{}); },
 };
 
 // ---------- finished puzzles ----------
