@@ -24,7 +24,7 @@ const h = (tag, props = {}, ...kids) => { const e = document.createElement(tag);
     else e.setAttribute(k, v);
   }
   e.append(...kids.flat().filter(x => x != null && x !== false)); return e; };
-const APP_VERSION = '2026.12.11-r12';                // shown in Settings so you can tell an update has arrived
+const APP_VERSION = '2026.12.11-r13';                // shown in Settings so you can tell an update has arrived
 const randSeed = () => (Math.random()*2**31)|0;
 const SIZES = [[6,'Easy'],[12,'Relaxed'],[24,'Challenge'],[48,'Expert']];
 const jigsaw = getGame('jigsaw');
@@ -136,6 +136,7 @@ const KEYS = {
   freecell: 'Arrow keys move between piles, Enter plays a card, H for a hint, U to undo.',
   memory: 'Arrow keys move between cards, Enter turns a card over, H for help.',
   trivia: 'Press 1, 2, 3 or 4 to answer, Enter or N for the next question, H for 50:50.',
+  spider: 'Arrow keys move between piles, Enter plays a card, D deals a new row, H for a hint, U to undo.',
   wordbuild: 'Type the letters, Backspace takes one back, Enter checks, Escape clears, 0 shuffles, ? for help.',
 };
 let active = null, thumbURL = null, starting = false;

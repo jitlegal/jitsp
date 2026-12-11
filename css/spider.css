@@ -1,0 +1,46 @@
+/* Spider — builds on the shared card look in cards2.css (.cx-*). Sizes come from JS: --cw --ch --rk --pip. */
+
+/* card backs: the same friendly cream lattice on green as Solitaire */
+.sp .cx-back{position:absolute;inset:0;border-radius:inherit;display:none;border:max(2px,calc(var(--cw)*.06)) solid #fffaf0;box-sizing:border-box;
+  background:#2f6b5a repeating-linear-gradient(45deg,rgba(255,250,235,.28) 0 3px,transparent 3px 11px),
+             repeating-linear-gradient(-45deg,rgba(255,250,235,.28) 0 3px,transparent 3px 11px);background-color:#2f6b5a}
+.sp .cx-card.down .cx-front{display:none}
+.sp .cx-card.down .cx-back{display:block}
+.sp .cx-card.down{cursor:default}
+.sp .sp-stock .cx-card.down{cursor:pointer}
+.sp .cx-card:focus-visible{outline:4px solid var(--focus);outline-offset:3px;box-shadow:0 0 0 7px #000,0 6px 14px rgba(0,0,0,.4)}
+
+/* stock: a plain outline once it is used up; a big round count of the deals left */
+.sp-stock{cursor:pointer}
+.sp-deals{position:absolute;isolation:isolate;left:0;top:0;width:var(--cw);height:var(--ch);display:flex;align-items:center;justify-content:center;pointer-events:none}
+.sp-deals::before{content:"";position:absolute;z-index:-1;width:max(28px,calc(var(--cw)*.62));height:max(28px,calc(var(--cw)*.62));border-radius:50%;
+  background:var(--paper,#fffaf0);border:2px solid #2b2118;box-sizing:border-box}
+.sp-deals{font-weight:700;font-size:max(18px,calc(var(--cw)*.36));line-height:1;color:var(--ink,#2b2118)}
+.sp-deals[hidden]{display:none}
+
+/* finished runs: one outline per run, the pile itself draws none */
+.sp-found::before{display:none}
+.sp-slot{position:absolute;left:0;top:0;width:var(--cw);height:var(--ch);box-sizing:border-box;border:3px solid var(--table-line);
+  border-radius:calc(var(--cw)*.09);opacity:.4;pointer-events:none}
+.sp-slot[hidden]{display:none}
+.sp-found:focus-visible,.sp-stock:focus-visible{outline:4px solid var(--focus);outline-offset:4px;box-shadow:0 0 0 8px rgba(0,0,0,.65)}
+
+/* ten columns on a phone: very small cards keep a big corner figure and drop the bottom corner */
+.sp.compact .cx-corner{left:3%;top:1%;gap:0}
+.sp.compact .cx-rank{letter-spacing:-.09em}
+.sp.compact .cx-mid{top:46%;bottom:4%}
+.sp.compact .cx-facecard{display:none}
+.sp.compact .cx-big{width:56%;height:56%}
+.sp.compact .cx-big.cx-small{width:56%;height:56%}
+.sp.compact .cx-card{border-radius:calc(var(--cw)*.12)}
+
+/* high contrast */
+:root[data-contrast=high] .sp .cx-back{background:#000 repeating-linear-gradient(45deg,#fff 0 3px,transparent 3px 12px);border-color:#fff}
+:root[data-contrast=high] .sp-slot{opacity:1;border-color:#fff}
+:root[data-contrast=high] .sp-deals::before{background:#fff;border:3px solid #000}
+:root[data-contrast=high] .sp-deals{color:#000}
+@media (forced-colors: active){
+  .sp .cx-card:focus-visible,.sp-found:focus-visible,.sp-stock:focus-visible{outline:4px solid Highlight}
+}
+/* the message box uses the table's full width on narrow phones */
+.sp .cx-msg{width:max-content;max-width:min(92%,560px);box-sizing:border-box}

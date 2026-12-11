@@ -34,6 +34,7 @@
 .cx-big.cx-small{width:30%;height:30%}
 .cx-facecard{font-size:calc(var(--cw)*.42);font-weight:700;line-height:1;font-family:var(--title,Georgia,serif)}
 /* friendly card back: cream lattice on green, with a cream border */
+.cx-back{
   background:#2f6b5a repeating-linear-gradient(45deg,rgba(255,250,235,.28) 0 3px,transparent 3px 11px),
              repeating-linear-gradient(-45deg,rgba(255,250,235,.28) 0 3px,transparent 3px 11px);background-color:#2f6b5a}
 .cx-card:focus-visible{outline:4px solid var(--focus);outline-offset:3px;box-shadow:0 0 0 7px #000,0 6px 14px rgba(0,0,0,.4)}

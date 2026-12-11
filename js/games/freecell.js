@@ -467,7 +467,7 @@ class FreeCell {
 
   // ───── input ─────
   _bind() {
-    const root = this.root; let press = null, suppressClick = 0;
+    const root = this.root; let press = null, suppressClick = -1e9;
     const pt = e => { const r = root.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     const down = e => {
       if (!this.M || this.busy || this._done || (e.button && e.button !== 0)) return;
