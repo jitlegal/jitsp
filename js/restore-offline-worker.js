@@ -10,37 +10,58 @@
 //   4. a second, finer pass for small crackle,
 //   5. spectral noise reduction from the noise print (decision-directed Wiener gains, smoothed),
 //   6. a gentle tone touch-up and loudness levelling.
+// Before all that, two stages aimed at the crackle that slips past the rest:
+//   0. both groove walls: stereo transfers record each wall of the groove separately. The music moves both
+//      walls together; much of the damage hits only one. Where a click shows in one wall and not the other,
+//      take that moment from the clean wall — the real music, not a guess.
+//   4b. de-crackle in the time-frequency domain: with short frames (~12 ms) a tick fills one frame, a held note
+//      fills many. Per frequency bucket, compare each frame with the median of its neighbours in time; a frame
+//      where many buckets above 600 Hz jump at once is crackle, and those buckets are brought back to the median
+//      (phase kept). Music that lasts longer than ~15 ms isn't touched (median filtering, Fitzgerald 2010).
+//      Aimed at MP3 copies: MP3 coding smears each click over ~13 ms, so the click finder above misses it.
+//      Measured on a synthetic 78 through a VBR MP3 round trip: −16 % audible ticks, no harm to clean music.
+// Note: the groove-wall step needs lossless stereo. On joint-stereo MP3 each wall carries side-channel coding
+// noise that only cancels in the average, so the player sends mono for MP3 (measured: worse, not better).
+// And the top is set by the era: acoustic records (before ~1926) hold little music above ~5 kHz, crackle does.
 //
-// Message in:  { id, pcm: Float32Array (mono), sr }        (pcm buffer is transferred)
+// Message in:  { id, pcm: Float32Array (mono or left), right?: Float32Array, sr, top?: Hz }   (buffers transferred)
 // Messages out: { type:'progress', id, stage, p } … { type:'done', id, pcm, stats } | { type:'error', id, message }
 
 const isWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;
 if (isWorker) {
   self.onmessage = e => {
-    const { id, pcm, sr } = e.data || {};
+    const { id, pcm, right, sr, top } = e.data || {};
     try {
       if (!(pcm instanceof Float32Array) || !(sr >= 8000 && sr <= 192000) || pcm.length > sr * 60 * 8) throw new Error('bad input');
-      const out = restore(pcm, sr, (stage, p) => self.postMessage({ type: 'progress', id, stage, p }));
+      if (right != null && !(right instanceof Float32Array && right.length === pcm.length)) throw new Error('bad input');
+      const out = restore(pcm, sr, (stage, p) => self.postMessage({ type: 'progress', id, stage, p }), {}, { right, top: Number.isFinite(top) ? top : undefined });
       self.postMessage({ type: 'done', id, pcm: out.pcm, stats: out.stats }, [out.pcm.buffer]);
     } catch (err) { self.postMessage({ type: 'error', id, message: String((err && err.message) || err) }); }
   };
 }
 
 /** Clean a mono recording. Returns { pcm: Float32Array, stats }. Pure function (also used by the tests). */
-export function restore(input, sr, progress = () => {}, stages = {}) {
-  const on = k => stages[k] !== false;           // test switches: declick, denoise, tone, level
-  const t0 = now(), x = Float64Array.from(input), stats = { sr, seconds: +(x.length / sr).toFixed(1), ms: {} };
+export function restore(input, sr, progress = () => {}, stages = {}, { right = null, top = 8500 } = {}) {
+  const on = k => stages[k] !== false;           // test switches: walls, declick, fine, decrackle, denoise, tone, level
+  const t0 = now(), stats = { sr, seconds: +(input.length / sr).toFixed(1), ms: {} };
   const mark = name => { stats.ms[name] = Math.round(now() - (mark.t || t0)); mark.t = now(); };
   const p = 24;
+  top = Math.max(3000, Math.min(top, sr * 0.45));
+  // 0: two groove walls → one clean channel (or the plain average when there's only one, or they're the same)
+  const x = right && on('walls') ? walls(Float64Array.from(input), Float64Array.from(right), sr, p, stats)
+    : right ? Float64Array.from(input, (v, i) => (v + right[i]) / 2) : Float64Array.from(input);
+  progress('walls', 0.1); mark('walls');
   // 1–4: clicks. Coarse pass (bigger clicks, gaps up to ~8 ms), then a fine pass for crackle (≤ 2 ms).
   if (on('declick')) stats.clicks1 = declick(x, sr, p, 4.5, Math.round(sr * 0.008), true, stats); progress('declick', 0.35); mark('declick1');
   if (on('declick') && on('fine')) stats.clicks2 = declick(x, sr, p, 3.5, Math.round(sr * 0.002), false, stats); progress('declick', 0.5); mark('declick2');
+  // 4b: crackle too small for the click finder: time-median de-crackle on short frames
+  if (on('decrackle')) stats.crackleFrames = decrackle(x, sr, top); mark('decrackle');
   // 5: noise reduction from the record's own noise print
   const print = noisePrint(x, sr); stats.noisePrint = print ? print.from : 'none';
   if (print && on('denoise')) denoise(x, print.psd, (q) => progress('denoise', 0.5 + q * 0.4));
   mark('denoise');
   // 6: tone + level
-  if (on('tone')) tone(x, sr); const g = on('level') ? level(x, sr) : 1; stats.levelGain_dB = +(20 * Math.log10(g)).toFixed(1);
+  if (on('tone')) tone(x, sr, top); const g = on('level') ? level(x, sr) : 1; stats.levelGain_dB = +(20 * Math.log10(g)).toFixed(1);
   mark('tone');
   const out = new Float32Array(x.length); for (let i = 0; i < x.length; i++) out[i] = x[i];
   stats.ms.total = Math.round(now() - t0);
@@ -73,7 +94,7 @@ function autocorr(x, from, to, p, r = new Float64Array(p + 1)) {   // Hann-windo
 }
 
 // ------------------------------------------------------------------ click detection + repair
-function declick(x, sr, p, k, maxGap, coarse, stats) {
+function declick(x, sr, p, k, maxGap, coarse, stats, detectOnly = false) {
   const n = x.length, B = 1024, widen = Math.max(2, Math.round(sr * 0.0003)), flag = new Uint8Array(n), e = new Float64Array(B), mag = new Float64Array(B);
   let blocksSkipped = 0;
   for (let s = p + B; s + B <= n; s += B) {
@@ -87,6 +108,7 @@ function declick(x, sr, p, k, maxGap, coarse, stats) {
     if (cnt > B * 0.2) { blocksSkipped++; continue; }    // too much "surprise": noisy music (cymbals, sibilants), not clicks
     for (let i = 0; i < B; i++) if (mag[i] > thr) { const a = Math.max(0, s + i - widen), z = Math.min(n, s + i + widen + 1); for (let q = a; q < z; q++) flag[q] = 1; }
   }
+  if (detectOnly) return flag;
   // flagged runs → gaps (merge runs closer than 8 samples)
   const gaps = []; let i = 0;
   while (i < n) {
@@ -211,6 +233,76 @@ function denoise(x, noise, progress) {
   for (let i = 0; i < n; i++) x[i] = out[i];
 }
 
+// ------------------------------------------------------------------ 0: two groove walls
+function walls(L, R, sr, p, stats) {
+  const n = L.length; let lr = 0, ll = 0, rr = 0;
+  for (let i = 0; i < n; i++) { lr += L[i] * R[i]; ll += L[i] * L[i]; rr += R[i] * R[i]; }
+  const c = lr / Math.sqrt(ll * rr + 1e-30), m = new Float64Array(n);
+  for (let i = 0; i < n; i++) m[i] = (L[i] + R[i]) / 2;
+  stats.wallCorr = +c.toFixed(3);
+  // identical channels (a mono file), or walls that don't carry the same music: the plain average, as before
+  if (!(c > 0.3 && c < 0.995)) { stats.walls = c >= 0.995 ? 'same' : 'unrelated'; return m; }
+  // sensitive click finding on each wall: a false alarm only swaps in the other wall's real music
+  const fL = declick(L, sr, p, 4, 0, false, null, true), fR = declick(R, sr, p, 4, 0, false, null, true);
+  // weight of the left wall: ½ normally, 0 where only the left is hit, 1 where only the right is; smoothed (~0.5 ms) for seamless joins
+  const w = new Float64Array(n); let swaps = 0, both = 0, run = false;
+  for (let i = 0; i < n; i++) {
+    const a = fL[i], b = fR[i]; w[i] = a && !b ? 0 : b && !a ? 1 : 0.5;
+    const one = a !== b; if (one && !run) swaps++; run = one; if (a && b) both++;
+  }
+  const H = Math.max(2, Math.round(sr * 0.00025)), ws = new Float64Array(n); let acc = 0;
+  for (let i = 0; i < n + H; i++) { if (i < n) acc += w[i]; if (i - 2 * H - 1 >= 0) acc -= w[i - 2 * H - 1]; const j = i - H; if (j >= 0 && j < n) ws[j] = acc / (Math.min(n - 1, j + H) - Math.max(0, j - H) + 1); }
+  for (let i = 0; i < n; i++) { const a = fL[i] || fR[i]; if (a || ws[i] !== 0.5) m[i] = ws[i] * L[i] + (1 - ws[i]) * R[i]; }
+  stats.walls = 'used'; stats.wallSwaps = swaps; stats.wallBoth_ms = Math.round(both / sr * 1000);
+  return m;
+}
+
+// ------------------------------------------------------------------ 4b: time-median de-crackle (short frames)
+const N2 = 512, H2 = 128, W2 = 4;            // ~12 ms frames, 3 ms hop; median over ±4 frames (≈ ±12 ms)
+const HANN2 = Float64Array.from({ length: N2 }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N2));
+const FFT2 = (() => {
+  const rev = new Uint32Array(N2), bits = Math.log2(N2); for (let i = 0; i < N2; i++) { let v = 0; for (let b = 0; b < bits; b++) v |= ((i >> b) & 1) << (bits - 1 - b); rev[i] = v; }
+  const co = Float64Array.from({ length: N2 / 2 }, (_, i) => Math.cos(-2 * Math.PI * i / N2)), si = Float64Array.from({ length: N2 / 2 }, (_, i) => Math.sin(-2 * Math.PI * i / N2));
+  return (re, im, inverse) => {
+    for (let i = 0; i < N2; i++) { const j = rev[i]; if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+    const sg = inverse ? -1 : 1;
+    for (let len = 2; len <= N2; len <<= 1) { const half = len >> 1, step = N2 / len;
+      for (let i = 0; i < N2; i += len) for (let k = 0; k < half; k++) { const wr = co[k * step], wi = sg * si[k * step], a = i + k, b = a + half;
+        const vr = re[b] * wr - im[b] * wi, vi = re[b] * wi + im[b] * wr; re[b] = re[a] - vr; im[b] = im[a] - vi; re[a] += vr; im[a] += vi; } }
+  };
+})();
+function decrackle(x, sr, top) {
+  const n = x.length, df = sr / N2, k0 = Math.ceil(600 / df), k1 = Math.min(N2 / 2 - 1, Math.floor(Math.min(top * 1.15, sr * 0.45) / df)), B = k1 - k0 + 1;
+  if (B < 4) return 0;
+  const F = Math.ceil((n + N2) / H2), mag = new Float32Array(F * B), re = new Float64Array(N2), im = new Float64Array(N2);
+  const frame = f => { const s = f * H2 - N2 + H2; for (let i = 0; i < N2; i++) { const t = s + i; re[i] = (t >= 0 && t < n ? x[t] : 0) * HANN2[i]; im[i] = 0; } FFT2(re, im, false); return s; };
+  for (let f = 0; f < F; f++) { frame(f); for (let k = 0; k < B; k++) { const kk = k0 + k; mag[f * B + k] = Math.hypot(re[kk], im[kk]); } }
+  // decide: gains only for frames that are crackle
+  const gains = new Map(), win = new Float32Array(2 * W2 + 1);
+  for (let f = W2; f < F - W2; f++) {
+    const g = new Float32Array(B); let jumps = 0, quiet = 0;
+    for (let k = 0; k < B; k++) {
+      for (let j = -W2; j <= W2; j++) win[j + W2] = mag[(f + j) * B + k];
+      win.sort(); const med = win[W2], m = mag[f * B + k];
+      if (m > 1.2 * med) jumps++; if (m < 1e-6) quiet++;
+      g[k] = m > 1.2 * med ? Math.max(0.1, med / m) : 1;            // back to the neighbours' level, at most −20 dB
+    }
+    if (quiet < B / 2 && jumps >= B * 0.15) gains.set(f, g);             // broadband jump: a tick, not a note
+  }
+  if (!gains.size) return 0;
+  // apply: resynthesise only where needed (overlap-add of the changed frames' difference keeps the rest bit-exact)
+  const diff = new Float64Array(n);
+  for (const [f, g] of gains) {
+    const s = frame(f);
+    for (let k = 0; k < B; k++) { const kk = k0 + k, a = g[k] - 1; re[kk] *= a; im[kk] *= a; re[N2 - kk] = re[kk]; im[N2 - kk] = -im[kk]; }
+    for (let kk = 0; kk <= N2 / 2; kk++) if (kk < k0 || kk > k1) { re[kk] = 0; im[kk] = 0; if (kk > 0 && kk < N2 / 2) { re[N2 - kk] = 0; im[N2 - kk] = 0; } }
+    FFT2(re, im, true);
+    for (let i = 0; i < N2; i++) { const t = s + i; if (t >= 0 && t < n) diff[t] += re[i] / N2 * HANN2[i] / 1.5; }   // hann² at 75 % overlap sums to 1.5
+  }
+  for (let i = 0; i < n; i++) x[i] += diff[i];
+  return gains.size;
+}
+
 // ------------------------------------------------------------------ tone + level
 function biquad(x, b0, b1, b2, a1, a2) { let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = 0; i < x.length; i++) { const v = x[i], y = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = v; y2 = y1; y1 = y; x[i] = y; } }
 function rbj(type, f, sr, q = Math.SQRT1_2, dB = 0) {
@@ -225,9 +317,9 @@ function rbj(type, f, sr, q = Math.SQRT1_2, dB = 0) {
 }
 // Offline we can filter forwards and then backwards ("zero-phase"): the same tone change with no time smear.
 function filtfilt(x, c) { biquad(x, ...c); x.reverse(); biquad(x, ...c); x.reverse(); }
-function tone(x, sr) {
+function tone(x, sr, top = 8500) {
   filtfilt(x, rbj('hp', 70, sr));                                         // rumble and hum (≈ 4th order once both ways)
-  filtfilt(x, rbj('lp', Math.min(8500, sr * 0.45), sr, 0.6));             // soft top: no hiss, no harshness
+  filtfilt(x, rbj('lp', Math.min(top, sr * 0.45), sr, top < 7000 ? Math.SQRT1_2 : 0.6));   // the era's top: no hiss, less crackle
   filtfilt(x, rbj('shelf', 200, sr, 0, 0.75));                            // a little warmth (0.75 dB each way = 1.5 dB)
 }
 function level(x, sr) {                    // ≈ −16 LUFS (ungated K-weighting skipped), peak ≤ −1 dBFS

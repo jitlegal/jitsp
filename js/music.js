@@ -179,7 +179,7 @@ class MusicBox {
 // Only records the person cares about (kept songs / any playlist) are cached: random station plays
 // almost never repeat. Stored as mono Int16 at 22.05 kHz (~8 MB per 3 minutes), least-recently-played
 // eviction under a total cap, and a pipeline version in every key so a better pipeline replaces old copies.
-export const AOT_VERSION = 'aot-1';
+export const AOT_VERSION = 'aot-2';   // aot-2: era top cut + de-crackle (older cleaned copies are re-made)
 const CACHE_SR = 22050;
 export function createAudioCache({ name = 'family-audio', version = AOT_VERSION, cap = 150e6,
   estimate = () => (navigator.storage && navigator.storage.estimate ? navigator.storage.estimate() : Promise.resolve(null)) } = {}) {
@@ -250,9 +250,11 @@ function wavURL(samples, sr) {
 
 // ------------------------------------------------------------------ 78 rpm restoration chain
 // input (stereo) → mono sum → rumble high-pass ×2 → [worklet: de-click + dynamic hiss filter]
-//   → warmth shelf → presence lift → 8 kHz roll-off → gentle compressor → make-up → wet ┐
+//   → warmth shelf → presence lift → 5 kHz era roll-off → gentle compressor → make-up → wet ┐
 // input ─────────────────────────────────────────────────────────────────────── dry ┴→ output
-export function createRestoreChain(ctx, { workletUrl = new URL('./restore-worklet.js', import.meta.url), enabled = true, stages = {} } = {}) {
+// Every record we play is from 1900–1925, the acoustic-horn era: almost no music above ~5 kHz, but plenty of crackle.
+export const ERA_TOP = 5000;
+export function createRestoreChain(ctx, { workletUrl = new URL('./restore-worklet.js', import.meta.url), enabled = true, stages = {}, top = ERA_TOP } = {}) {
   const gain = v => { const g = ctx.createGain(); g.gain.value = v; return g; };
   const bq = (type, f, Q, dB) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; if (Q != null) b.Q.value = Q; if (dB != null) b.gain.value = dB; return b; };
   const input = gain(1), output = gain(1), wet = gain(enabled ? 1 : 0), dry = gain(enabled ? 0 : 1);
@@ -260,7 +262,7 @@ export function createRestoreChain(ctx, { workletUrl = new URL('./restore-workle
   const hp1 = bq('highpass', 70, 0.7071), hp2 = bq('highpass', 70, 0.7071);
   const slotIn = gain(1), slotOut = gain(1);
   const shelf = bq('lowshelf', 200, null, 2), presence = bq('peaking', 2500, 0.9, 1.5);
-  const lp = bq('lowpass', 6000, 0.7071);                 // 6 kHz until the worklet (with its own DNR) is running
+  const lp = bq('lowpass', Math.min(6000, top), 0.7071);  // the era's top (and no higher than 6 kHz until the worklet's own DNR runs)
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -20; comp.ratio.value = 2.5; comp.knee.value = 15; comp.attack.value = 0.01; comp.release.value = 0.3;
   const makeup = gain(1.35);
@@ -272,7 +274,7 @@ export function createRestoreChain(ctx, { workletUrl = new URL('./restore-workle
     ? ctx.audioWorklet.addModule(workletUrl).then(() => {
         node = new AudioWorkletNode(ctx, 'restore-78', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit', processorOptions: stages });
         slotIn.disconnect(slotOut); slotIn.connect(node).connect(slotOut);
-        lp.frequency.value = 8000;                         // dynamic filter handles hiss; keep only a gentle top roll-off
+        lp.frequency.value = top;                          // dynamic filter handles hiss; the era's top takes most of the crackle
         return node;
       }).catch(() => null)
     : Promise.resolve(null);
@@ -417,7 +419,7 @@ export function createMusic({ onTrack = () => {}, onState = () => {} } = {}) {
       const mono = new Float32Array(audio.length), chs = audio.numberOfChannels;
       for (let c = 0; c < chs; c++) { const d = audio.getChannelData(c); for (let i = 0; i < d.length; i++) mono[i] += d[i] / chs; }
       const w = getWorker(); if (!w) return null;
-      const id = ++jobId, res = await new Promise((ok, fail) => { jobs.set(id, { ok, fail }); w.postMessage({ id, pcm: mono, sr: audio.sampleRate }, [mono.buffer]); });
+      const id = ++jobId, res = await new Promise((ok, fail) => { jobs.set(id, { ok, fail }); w.postMessage({ id, pcm: mono, sr: audio.sampleRate, top: ERA_TOP }, [mono.buffer]); });   // mono: MP3 joint stereo can't use the groove-wall step
       aotStats.last = res.stats;
       return { pcm: res.pcm, sr: audio.sampleRate };
     } catch (_) { return null; } finally { clearTimeout(timer); }
