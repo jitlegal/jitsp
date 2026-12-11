@@ -75,12 +75,15 @@ class Memory {
     if (this.up.length === 1) f = this.deck[this.up[0]];
     else f = this.deck.find(x => !this.matched.has(x));
     const where = this.deck.map((x, i) => x === f ? i : -1).filter(i => i >= 0 && !this.up.includes(i));
+    // second press on the same pair: turn them over for them (like every other game's Help)
+    if (this._hintF === f) { this._hintF = null; this.hints++; clearTimeout(this.peekTimer); for (const c of this.cards) c.classList.remove('mem-peek'); for (const i of where) this._turn(i); return; }
+    this._hintF = f;
     this.hints++;
     for (const i of where) this.cards[i].classList.add('mem-peek');
     this._paint();
     clearTimeout(this.peekTimer);
     this.peekTimer = setTimeout(() => { for (const c of this.cards) c.classList.remove('mem-peek'); this._paint(); }, motionReduced() ? 3500 : 2000);
-    this._say(`Have a peek: ${where.length === 1 ? 'its partner, the' : 'the two'} ${FACES[f].name} card${where.length === 1 ? ' is' : 's are'} at ${where.map(i => this._pos(i)).join(' and ')}.`);
+    this._say(`Have a peek: ${where.length === 1 ? 'its partner, the' : 'the two'} ${FACES[f].name} card${where.length === 1 ? ' is' : 's are'} at ${where.map(i => this._pos(i)).join(' and ')}. Press Help again and I’ll turn ${where.length === 1 ? 'it' : 'them'} over for you.`);
     this.hooks.onChange?.();
   }
 

@@ -595,6 +595,7 @@ function drawCanvasCard(g, c, x, y, w, h, ink) {
 const freecell = {
   id: 'freecell', name: 'FreeCell', emoji: '🂡',
   blurb: 'Every card face up — plan ahead, use the four free cells',
+  tip: 'Tap a card and it moves to the best place — or drag it. Each free cell at the top holds one card while you dig. 💡 Help shows a good move.',
   usesPicture: false, zoomable: false, noun: 'FreeCell deal',
   options: [
     { key: 'colors', label: 'Card colours', choices: [[4, 'Four colours (easier to see)'], [2, 'Classic red & black']], default: 4 },

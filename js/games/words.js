@@ -151,11 +151,14 @@ class WordSearch {
     if (this._done || !this.P) return;
     const i = this.P.words.findIndex((_, k) => !this.found.includes(k)); if (i < 0) return;
     const p = this.P.words[i], el = this._cell(p.r, p.c);
+    // second press on the same word: circle it for them (like every other game's Help)
+    if (this._hintK === i) { this._hintK = null; this.hints++; clearTimeout(this.hintTimer); el.classList.remove('ws-hint'); this._select([p.r, p.c], cellsOf(p).at(-1)); return; }
+    this._hintK = i;
     this.hints++;
     for (const c of this.gridEl.querySelectorAll('.ws-hint')) c.classList.remove('ws-hint');
     el.classList.add('ws-hint'); clearTimeout(this.hintTimer);
     this.hintTimer = setTimeout(() => el.classList.remove('ws-hint'), 2600);
-    this._say(`Look for a word starting at row ${p.r + 1}, column ${p.c + 1}. It begins with ${p.w[0]}.`);
+    this._say(`Look for a word starting at row ${p.r + 1}, column ${p.c + 1}. It begins with ${p.w[0]}. Press Help again and I’ll circle it for you.`);
     this.hooks.onChange?.();
   }
 

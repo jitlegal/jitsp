@@ -24,7 +24,7 @@ const h = (tag, props = {}, ...kids) => { const e = document.createElement(tag);
     else e.setAttribute(k, v);
   }
   e.append(...kids.flat().filter(x => x != null && x !== false)); return e; };
-const APP_VERSION = '2026.12.11-r10';                // shown in Settings so you can tell an update has arrived
+const APP_VERSION = '2026.12.11-r11';                // shown in Settings so you can tell an update has arrived
 const randSeed = () => (Math.random()*2**31)|0;
 const SIZES = [[6,'Easy'],[12,'Relaxed'],[24,'Challenge'],[48,'Expert']];
 const jigsaw = getGame('jigsaw');
@@ -160,6 +160,7 @@ async function startGame(recipe, { source, embed, resume, daily } = {}){
   if(starting) return; starting = true;
   try{
     const game = gameOf(recipe); if(!game){ toast('Sorry — that game isn’t available here.'); return; }
+    if(!resume) countPlay(game.id);
     toast(`Getting your ${game.noun || 'game'} ready…`, 20000);
     let img = null;
     if(game.usesPicture){
@@ -479,9 +480,13 @@ function gameOptions(game){
       guardNew(game.id, () => startGame(recipe));
     } }, `Start ${game.name}`)));
 }
+// Most-played games come first, so the ones a person loves are always near the top (ties keep the usual order).
+const plays = () => { const p = LS.get('jig.plays'); return p && typeof p === 'object' ? p : {}; };
+const countPlay = id => { const p = plays(); p[id] = Math.min(1e6, (+p[id] || 0) + 1); LS.set('jig.plays', p); };
 function renderGameTiles(){
-  $('#gameTiles').prepend(...GAMES.filter(g => g.id !== 'jigsaw').map(g =>
-    h('button', { class:'tile', onclick: () => gameOptions(g) }, h('span', { 'aria-hidden':'true' }, g.emoji), g.name)));
+  const p = plays(), order = GAMES.filter(g => g.id !== 'jigsaw').map((g, i) => [g, +p[g.id] || 0, i]).sort((a, b) => b[1] - a[1] || a[2] - b[2]).map(x => x[0]);
+  $('#gameTiles').replaceChildren(...order.map(g =>
+    h('button', { class:'tile', onclick: () => gameOptions(g) }, h('span', { 'aria-hidden':'true' }, g.emoji), g.name)), $('#albumBtn'));
 }
 
 // ---------------- scrapbook ----------------
@@ -735,10 +740,13 @@ async function refreshHome(){
   $('#keepSafe').classList.toggle('hidden', !(isIOS && !installed() && !LS.get('jig.keepSafeSeen') && (current.all().length || (await album.all()).length)));
   const dailies = DAILY.map(getGame).filter(Boolean);
   $('#dealCard').classList.toggle('hidden', !dailies.length);
+  // one compact tile per daily game: tap to play; a tick once it's done, the streak while it's going
   $('#dailyRows').replaceChildren(...dailies.map(g => { const st = gameStreak(g.id), s = st.get(), done = st.doneToday();
-    return h('div', { class:'daily-row' }, h('span', { class:'emoji', 'aria-hidden':'true' }, g.emoji),
-      h('div', {}, h('b', {}, `Today's ${g.name}`), h('span', { class:'muted' }, done ? `✓ Done today${s.count > 1 ? ` — 🔥 ${s.count} days in a row` : ''}` : s.count > 0 ? `🔥 ${s.count} day${s.count>1?'s':''} in a row` : 'Ready when you are')),
-      h('button', { class:'primary', 'aria-label': `${done ? 'Play again' : 'Play'}: today's ${g.name}`, onclick: () => startDaily(g) }, done ? 'Play again' : 'Play')); }));
+    const note = done ? `✓ Done${s.count > 1 ? ` · 🔥 ${s.count}` : ''}` : s.count > 0 ? `🔥 ${s.count} day${s.count>1?'s':''}` : '';
+    const said = done ? `done today${s.count > 1 ? `, ${s.count} days in a row` : ''}, play again` : s.count > 0 ? `${s.count} day${s.count>1?'s':''} in a row` : 'not played yet';
+    return h('button', { class: 'daily-tile' + (done ? ' done' : ''), 'aria-label': `Today's ${g.name}: ${said}`, onclick: () => startDaily(g) },
+      h('span', { class:'emoji', 'aria-hidden':'true' }, g.emoji), h('b', { 'aria-hidden':'true' }, g.name), note ? h('span', { class:'note', 'aria-hidden':'true' }, note) : null); }));
+  renderGameTiles();
   const saved = current.all().filter(c => gameOf(c.recipe));
   $('#continueCard').classList.toggle('hidden', !saved.length);
   const urls = [];
