@@ -9,7 +9,7 @@ import trivia from './games/trivia.js';
 
 const { pick, layout } = trivia._internal;
 const LETTERS = ['A', 'B', 'C', 'D'];
-const transport = () => new URLSearchParams(location.search).get('net') === 'loop' ? 'loop' : 'trystero';   // 'loop' = local tests only
+const transport = () => ({ loop: 'loop', trystero: 'trystero', peerjs: 'peerjs' })[new URLSearchParams(location.search).get('net')] || 'auto';   // ?net= forces one route (loop = local tests only)
 const str = (v, max) => typeof v === 'string' ? v.slice(0, max) : '';
 const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const cleanBoard = b => (Array.isArray(b) ? b : []).slice(0, 12).filter(x => x && typeof x === 'object')
@@ -117,7 +117,7 @@ function runHost(ui, hostName, opts, resume = null){
         pairingUI({ h, qrCanvas: ui.qrCanvas, copy: ui.copy, toast }, room),
         requests.length ? h('div', { class:'pq-requests' }, requests.map(req => h('div', { class:'pq-req' },
           h('b', {}, `${req.name} would like to join`),
-          h('button', { class:'primary', onclick: () => { room.approve(req); requests.splice(requests.indexOf(req), 1); render(); } }, 'Allow'),
+          h('button', { class:'primary', onclick: () => { room.approve(req); for(let i = requests.length; i--;) if(requests[i] === req || requests[i].name === req.name) requests.splice(i, 1); render(); } }, 'Allow'),
           h('button', { class:'secondary', onclick: () => { room.deny(req); requests.splice(requests.indexOf(req), 1); render(); } }, 'Not now')))) : null,
         h('h3', {}, here.length ? `Players (${here.length} of ${MAX_GUESTS})` : 'Waiting for players…'),
         h('ul', { class:'pq-players' }, here.map(p => h('li', {}, p.name))),
@@ -138,7 +138,7 @@ function runHost(ui, hostName, opts, resume = null){
           h('button', { class:'primary pq-big', onclick: qi + 1 < ids.length ? ask : finish }, qi + 1 < ids.length ? 'Next question ▶' : 'See the final scores')); }
       if(requests.length) kids.push(h('div', { class:'pq-requests' }, requests.map(req => h('div', { class:'pq-req' },
         h('b', {}, `${req.name} would like to join`),
-        h('button', { class:'primary', onclick: () => { room.approve(req); requests.splice(requests.indexOf(req), 1); render(); } }, 'Allow'),
+        h('button', { class:'primary', onclick: () => { room.approve(req); for(let i = requests.length; i--;) if(requests[i] === req || requests[i].name === req.name) requests.splice(i, 1); render(); } }, 'Allow'),
         h('button', { class:'secondary', onclick: () => { room.deny(req); requests.splice(requests.indexOf(req), 1); render(); } }, 'Not now')))));
     } else {
       kids.push(h('h2', {}, '🎉 Final scores'), scoreList(h, board(), true), h('button', { class:'primary pq-big', onclick: leave }, 'Finish'));
