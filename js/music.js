@@ -1,24 +1,60 @@
 // music.js — gentle background music for the jigsaw.
-//  • Live stations: public-domain 78 rpm records (1900–1925) from the Internet Archive's
+//  • Live stations: public-domain 78 rpm records (1900 to PD_YEAR) from the Internet Archive's
 //    Great 78 Project. No API key or account: the search and metadata APIs send
 //    "Access-Control-Allow-Origin: *", and <audio> can stream from archive.org/download without CORS.
-//    US rule used: sound recordings published before 1926 are public domain (as of 2026),
-//    and so are the songs themselves (published 1930 or earlier). Other countries may differ.
+//    US rule used (Music Modernization Act): a sound recording published before 1923 is public domain,
+//    and one published 1923–1946 becomes so 100 years later, on 1 January — so the newest year is
+//    this year − 101 (1925 during 2026, 1926 from 2027). Other countries may differ.
+//  • Family-safe: records from this era include racist "coon songs" and minstrel material. They are
+//    excluded in the search itself and again by title/subject before playing, and any record can be
+//    hidden for good with "Never play this again".
 //  • "Music Box": original tunes made up on the spot with WebAudio — works offline and is the
 //    automatic fallback whenever the internet or archive.org is unavailable.
 
 const KEY = 'jig.music';
-const BASE = 'collection:georgeblood AND mediatype:audio AND year:[1900 TO 1925]';
+export const PD_YEAR = Math.max(1925, new Date().getFullYear() - 101);
+const EXCLUDE = ' AND NOT (subject:minstrel OR subject:"minstrel songs" OR subject:coon OR subject:"coon songs" OR subject:"blackface" OR title:coon OR title:coons OR title:darkey OR title:darky OR title:darkies OR title:darktown OR title:coontown OR title:pickaninny OR title:mammy)';
+const BASE = `collection:georgeblood AND mediatype:audio AND year:[1900 TO ${PD_YEAR}]` + EXCLUDE;
+// second line of defence, on the title and subjects of each record (whole-word starts, case-insensitive)
+const BLOCK = /\b(coons?\b|coontown|darke?y|darkies|darktown|pickaninn|mammy|minstrel|blackface|nigg|chink|injun|squaw|hottentot|cannibal|jap\b|japs\b|wop\b|dago|sambo|golliwog|mammies)/i;
+const blocked = (...texts) => texts.some(t => BLOCK.test((Array.isArray(t) ? t.join(' ') : String(t || ''))));
+const NEVER_KEY = 'jig.musicNever';
+const never = { get(){ try { const a = JSON.parse(localStorage.getItem(NEVER_KEY) || '[]'); return new Set(Array.isArray(a) ? a.filter(x => typeof x === 'string').slice(-500) : []); } catch (_) { return new Set(); } },
+  add(id){ if (typeof id !== 'string' || id.length > 200) return; const s = never.get(); s.add(id); try { localStorage.setItem(NEVER_KEY, JSON.stringify([...s].slice(-500))); } catch (_) {} } };
+const wordSeed = w => { let h = 2166136261; for (const ch of String(w).trim().toLowerCase().normalize('NFC')) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+export const cleanWord = w => [...String(w ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '').replace(/\s+/g, ' ').trim()].slice(0, 40).join('');
 const SILENT = 'data:audio/wav;base64,UklGRrQBAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YZABAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA';
 const MIN_SEC = 60, MAX_SEC = 480, FADE_MS = 1500, FETCH_MS = 12000;
 
 import { MOODS, createSongPlayer } from './compose.js';
 import { playlists } from './playlists.js';
 
+/** Records made within a week of today's date, in any public-domain year. Many records only carry a year or
+ *  a month (stored as the 1st), so the 1st of each month is left out: those dates are guesses, not real days. */
+export function thisWeekQuery(now = new Date(), w = 7) {
+  const out = [], iso = d => d.toISOString().slice(0, 10);
+  for (let y = 1900; y <= PD_YEAR; y++) {
+    let run = [];
+    for (let k = -w; k <= w + 1; k++) {
+      const d = k <= w ? new Date(Date.UTC(y, now.getMonth(), now.getDate() + k)) : null;
+      if (!d || d.getUTCDate() === 1) { if (run.length) out.push(`date:[${iso(run[0])} TO ${iso(run[run.length - 1])}]`); run = []; }
+      else run.push(d);
+    }
+  }
+  return '(' + out.join(' OR ') + ')';
+}
+const recDate = (d, y) => {                // '1921-12-14T00:00:00Z' -> 'December 14, 1921' (only when it is a real day)
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(first(d) || ''));
+  if (!m || m[3] === '01' || (y && +m[1] !== y)) return null;
+  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+};
+
 // Made-up music first (calm, clean, works offline); the real 1900–1925 records are the 'Nostalgia' group.
 export const STATIONS = [
   ...MOODS.map(m => ({ id: 'mood-' + m.id, name: m.name, emoji: m.emoji, blurb: m.blurb + ' — made up on this device' })),
-  { group: 'nostalgia', id: 'parlor',   name: 'Parlor Songs',    emoji: '🎙️', blurb: 'Sing-along songs of 1900–1925',
+  { group: 'nostalgia', id: 'thisweek', name: 'This Week, Long Ago', emoji: '📅', blurb: `Records made this very week, 100+ years ago`,
+    get q() { return thisWeekQuery(); } },
+  { group: 'nostalgia', id: 'parlor',   name: 'Parlor Songs',    emoji: '🎙️', blurb: `Sing-along songs of 1900–${PD_YEAR}`,
     q: '(subject:"Popular Music" OR subject:Vocal OR subject:Ballad OR subject:Song)' },
   { group: 'nostalgia', id: 'dance',    name: 'Ballroom',        emoji: '💃', blurb: 'Waltzes, fox trots and tangos',
     q: '(subject:Waltz OR subject:"Fox Trot" OR subject:"Fox-Trot" OR subject:Tango OR subject:Polka)' },
@@ -26,6 +62,14 @@ export const STATIONS = [
     q: '(subject:Classical OR subject:Orchestral OR subject:Instrumental)' },
   { group: 'nostalgia', id: 'hawaiian', name: 'Hawaiian Breeze', emoji: '🌺', blurb: 'Steel guitars and island songs',
     q: 'subject:Hawaiian' },
+  { group: 'nostalgia', id: 'opera',    name: 'Opera & Arias',   emoji: '🎭', blurb: 'Great voices: Caruso, Melba, McCormack and more',
+    q: '(subject:Opera OR subject:Operatic OR subject:Aria)' },
+  { group: 'nostalgia', id: 'marches',  name: 'Marches & Bands', emoji: '🎺', blurb: 'Brass bands, Sousa and the bandstand',
+    q: '(subject:March OR subject:Marches OR subject:Band)' },
+  { group: 'nostalgia', id: 'sacred',   name: 'Hymns & Sacred',  emoji: '🕊️', blurb: 'Hymns and sacred songs',
+    q: '(subject:Hymn OR subject:Hymns OR subject:Sacred)' },
+  { group: 'nostalgia', id: 'christmas', name: 'Christmas',      emoji: '🎄', blurb: 'Carols and Christmas songs', season: 12,
+    q: 'subject:Christmas' },
   { id: 'musicbox', name: 'Music Box',       emoji: '🎶', blurb: 'Gentle made-up tunes — works without internet' },
 ];
 
@@ -56,13 +100,13 @@ class Archive {
   constructor() { this.counts = {}; this.queue = {}; this.seen = new Set(); }
   async candidates(st) {
     const q = encodeURIComponent(`${BASE} AND ${st.q}`);
-    if (this.counts[st.id] == null) {
+    if (this.counts[q] == null) {
       const d = await getJSON(`https://archive.org/advancedsearch.php?q=${q}&rows=0&output=json`);
-      this.counts[st.id] = d.response.numFound;
+      this.counts[q] = d.response.numFound;
     }
-    const rows = 50, pages = Math.max(1, Math.min(Math.floor(this.counts[st.id] / rows), 180));
+    const rows = 50, pages = Math.max(1, Math.min(Math.floor(this.counts[q] / rows), 180));
     const page = 1 + Math.floor(Math.random() * pages);
-    const d = await getJSON(`https://archive.org/advancedsearch.php?q=${q}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=year&rows=${rows}&page=${page}&output=json`);
+    const d = await getJSON(`https://archive.org/advancedsearch.php?q=${q}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=year&fl[]=date&fl[]=subject&rows=${rows}&page=${page}&output=json`);
     return shuffle(d.response.docs || []);
   }
   async nextTrack(st) {
@@ -70,13 +114,25 @@ class Archive {
       const q = this.queue[st.id] = (this.queue[st.id] && this.queue[st.id].length) ? this.queue[st.id] : await this.candidates(st);
       const doc = q.shift(); if (!doc) continue;
       const key = tidy(first(doc.title)).toLowerCase();
-      if (this.seen.has(doc.identifier) || this.seen.has(key)) continue;
+      if (this.seen.has(doc.identifier) || this.seen.has(key) || blocked(doc.title, doc.subject) || never.get().has(doc.identifier)) continue;
       const t = await this.resolve(doc, st).catch(() => null);
       if (!t) continue;
       this.seen.add(doc.identifier); this.seen.add(key);
       return t;
     }
     throw new Error('no playable tracks');
+  }
+  /** Find records by title or performer (within the same public-domain, family-safe pool). → [{k:'r',id,title,artist,year}] */
+  async search(text) {
+    const words = cleanWord(text).replace(/[^\p{L}\p{N}' ]/gu, ' ').split(' ').filter(w => w.length > 1).slice(0, 5);
+    if (!words.length) return [];
+    const term = words.map(w => `(title:${w.replace(/'/g, '')}* OR creator:${w.replace(/'/g, '')}*)`).join(' AND ');
+    const q = encodeURIComponent(`${BASE} AND ${term}`);
+    const d = await getJSON(`https://archive.org/advancedsearch.php?q=${q}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=year&fl[]=subject&sort[]=downloads+desc&rows=40&output=json`);
+    const nv = never.get(), seen = new Set();
+    return (d.response?.docs || []).filter(x => typeof x.identifier === 'string' && !blocked(x.title, x.subject) && !nv.has(x.identifier))
+      .map(x => ({ k: 'r', id: x.identifier, title: titleCase(tidy(first(x.title))).slice(0, 120), artist: titleCase(tidy(first(x.creator) || 'Unknown performer')).slice(0, 80), year: Number(x.year) || null }))
+      .filter(x => { const k = x.title.toLowerCase() + '|' + x.artist.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 20);
   }
   async resolve(doc, st) {
     const m = await getJSON(`https://archive.org/metadata/${encodeURIComponent(doc.identifier)}`);
@@ -86,6 +142,7 @@ class Archive {
     const len = seconds(f.length);
     if (len != null && (len < MIN_SEC || len > MAX_SEC)) return null;
     const md = m.metadata || {};
+    if (blocked(md.title, md.subject, md.description && String(first(md.description)).slice(0, 400))) return null;
     return {
       src: `https://archive.org/download/${encodeURIComponent(doc.identifier)}/${f.name.split('/').map(encodeURIComponent).join('/')}`,
       info: {
@@ -93,6 +150,7 @@ class Archive {
         artist: titleCase(tidy(first(md.creator) || first(doc.creator) || 'Unknown performer')),
         year: Number(first(md.year) || doc.year || String(first(md.date) || '').slice(0, 4)) || null,
         id: doc.identifier,
+        recorded: recDate(md.date || doc.date, Number(first(md.year)) || null),
         url: `https://archive.org/details/${doc.identifier}`,
         image: `https://archive.org/services/img/${doc.identifier}`,
         station: st.id,
@@ -299,7 +357,7 @@ async function probeCors(url) {        // can WebAudio read this file? (headers 
 export function createMusic({ onTrack = () => {}, onState = () => {} } = {}) {
   const settings = loadSettings();
   if (!STATIONS.some(s => s.id === settings.station)) settings.station = 'mood-calm';
-  let songs = null, songCtx = { seed: (Math.random() * 2 ** 31) >>> 0 };
+  let songs = null, songCtx = { seed: settings.word ? wordSeed(settings.word) : (Math.random() * 2 ** 31) >>> 0 };
   let pl = null, nowRef = null;                       // pl: playlist being played { refs, i, fails }; nowRef: what's playing
   let volume = Math.min(1, Math.max(0, Number(settings.volume ?? 0.5)));
   let playing = false, state = 'paused', fallback = false, failures = 0, gen = 0, retryAfter = 0;
@@ -512,6 +570,7 @@ export function createMusic({ onTrack = () => {}, onState = () => {} } = {}) {
     if (myGen !== gen || !pl) return;
     if (pl.fails >= pl.refs.length) { pl = null; playing = false; nowRef = null; setState('error'); return; }   // nothing in the list can play
     const ref = pl.refs[pl.i % pl.refs.length]; pl.i++;
+    if (ref.k === 'r' && never.get().has(ref.id)) { pl.fails++; plNext(myGen); return; }
     if (ref.k === 'c') {
       if (cur) { const c = cur; cur = null; fade(c.el, 0, FADE_MS, () => killAudio(c)); }
       killAudio(nxt); nxt = null; box.stop(); ensureCtx();
@@ -574,7 +633,7 @@ export function createMusic({ onTrack = () => {}, onState = () => {} } = {}) {
       songs ||= createSongPlayer(ctx, boxGain);
       const st = station();
       songs.playSeries({ seed: songCtx.seed, mood: st.id.slice(5), n: nextN, onSong: song => { nowRef = { k: 'c', seed: song.seed, mood: song.mood, title: song.title };
-        onTrack({ title: song.title, artist: 'Composed on this device', year: null, url: null, image: null, station: st.id }); } });
+        onTrack({ title: song.title, artist: settings.word ? `Composed from “${settings.word}”` : 'Composed on this device', year: null, url: null, image: null, station: st.id }); } });
       boxFade(volume * 0.9, FADE_MS); setState('playing');
     } else if (station().id === 'musicbox') {
       nowRef = null;
@@ -611,6 +670,20 @@ export function createMusic({ onTrack = () => {}, onState = () => {} } = {}) {
       plNext(myGen); return true;
     },
     get nowPlayingRef() { return nowRef ? { ...nowRef } : null; },   // for a '♡ Keep this song' button
+    /** Any word, name or date makes its own endless series of tunes (same word → same tunes, on every device). '' = back to a new tune per puzzle. */
+    setWord(word, moodId) {
+      const w = cleanWord(word); settings.word = w || undefined;
+      songCtx.seed = w ? wordSeed(w) : (Math.random() * 2 ** 31) >>> 0;
+      if (moodId && STATIONS.some(s => s.id === 'mood-' + moodId)) settings.station = 'mood-' + moodId;
+      saveSettings(settings);
+      if (w || (playing && station().id.startsWith('mood-'))) api.play();
+    },
+    get word() { return settings.word || ''; },
+    /** Search the record archive (family-safe, public domain). */
+    search: text => archive.search(text),
+    /** Never play this record again (hides it from stations, search and playlists). Skips it now if it's playing. */
+    neverPlay(id) { never.add(id); if (cur?.info?.id === id || nowRef?.id === id) api.next(); },
+    isNever: id => never.get().has(id),
     get playlistActive() { return !!pl; },
     toggle() { return playing ? api.stop() : api.play(); },
     setVolume(v) {
@@ -632,7 +705,7 @@ export function createMusic({ onTrack = () => {}, onState = () => {} } = {}) {
     cacheIfKept: ref => cacheIfKept(ref),
     get aotStats() { return { ...aotStats, playing: cur ? (cur.aot || 'live') : null }; },              // 'clean' | 'plain' | null (not decided yet)
     /** Each puzzle gets its own song: the seed comes from the puzzle. */
-    setContext({ seed } = {}) { if (Number.isFinite(seed)) songCtx.seed = seed >>> 0; if (playing && !pl && station().id.startsWith('mood-')) start(); },   // never interrupts a playlist
+    setContext({ seed } = {}) { if (settings.word) return; if (Number.isFinite(seed)) songCtx.seed = seed >>> 0; if (playing && !pl && station().id.startsWith('mood-')) start(); },   // never interrupts a playlist
     get volume() { return volume; },
     get playing() { return playing; },
     get station() { return settings.station; },

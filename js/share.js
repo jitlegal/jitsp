@@ -24,7 +24,16 @@ export function makeLink(recipe, img){
   if(img){ const [head, data] = img.split(','); h += '&y=' + (head.includes('webp')?'w':'j') + '&i=' + data.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
   return base + '#' + h;
 }
-/** Parse a shared link. Returns { raw, img } — raw is UNTRUSTED: the game's normalize() must validate it. */
+/** Small JSON ⇄ URL-safe text (used for family-challenge results riding along in a link). */
+export const packJSON = v => b64url(utf8(JSON.stringify(v)));
+export function unpackJSON(s, max = 2400){
+  if(typeof s !== 'string' || !s || s.length > max || !/^[A-Za-z0-9_-]+$/.test(s)) return undefined;
+  try{ return JSON.parse(unutf8(unb64url(s))); }catch(_){ return undefined; }
+}
+/** A shared-game link that also carries a family challenge's results (&c=…). results must already be clean. */
+export function makeChallengeLink(recipe, img, results){ return makeLink(recipe, img) + '&c=' + packJSON(results); }
+/** Parse a shared link. Returns { raw, img, c } — raw and c are UNTRUSTED: the game's normalize() must validate raw,
+ *  and c (family-challenge results, still packed) goes through family.js readResults(). */
 export function readLink(hash = location.hash){
   if(typeof hash !== 'string' || !hash.startsWith('#p=') || hash.length > 400000) return null;
   try{
@@ -35,7 +44,8 @@ export function readLink(hash = location.hash){
     let img = null; const i = q.get('i');
     if(i && /^[A-Za-z0-9_-]+$/.test(i) && i.length < 300000){ const d = i.replace(/-/g,'+').replace(/_/g,'/');
       img = `data:image/${q.get('y')==='w'?'webp':'jpeg'};base64,` + d + '='.repeat((4-d.length%4)%4); }
-    return { raw, img };
+    const c = q.get('c');
+    return { raw, img, c: typeof c === 'string' && c.length <= 2400 && /^[A-Za-z0-9_-]+$/.test(c) ? c : null };
   }catch(_){ return null; }
 }
 
