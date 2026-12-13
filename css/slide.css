@@ -1,0 +1,65 @@
+/* Sliding Picture — big square tiles cut from a painted scene, with one gap. Sizes from JS: --t (one tile), --n (tiles a side).
+   The tiles (aria-hidden, animated) sit under a transparent ARIA grid of the same squares, which takes taps, drags and focus. */
+.sld{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:10px;box-sizing:border-box;
+  font-family:var(--font,'Atkinson Hyperlegible',system-ui,sans-serif);user-select:none;-webkit-user-select:none;--t:80px;--n:3;--ts:var(--card-scale,1)}
+.sld-sr{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+.sld-board{position:relative;flex:none;background:#1d1611;border-radius:10px;box-shadow:0 0 0 4px #1d1611,0 6px 18px rgba(0,0,0,.35)}
+.sld-tiles{position:absolute;inset:0;overflow:hidden;border-radius:10px}
+.sld-nums{pointer-events:none}
+.sld-tile{position:absolute;left:0;top:0;width:var(--t);height:var(--t);padding:2px;box-sizing:border-box;
+  transition:transform .2s ease-out;will-change:transform}
+.sld-tile.drag,.sld-still .sld-tile{transition:none}
+.sld-art{display:block;width:100%;height:100%;border-radius:6px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.4)}
+.sld-last{visibility:hidden}
+.sld-num{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);min-width:1.5em;padding:0 .2em;box-sizing:border-box;text-align:center;
+  font-weight:700;line-height:1.3;color:#fff;background:rgba(20,14,10,.84);border:2px solid #fff;border-radius:999px;
+  font-size:clamp(18px, calc(var(--t) * .3 * min(var(--ts), 1.3)), 48px);font-variant-numeric:tabular-nums;pointer-events:none}
+.sld-tile.home .sld-num{background:rgba(19,77,30,.92)}
+.sld-tile.home .sld-num::after{content:"✓";font-size:.55em;vertical-align:.35em;margin-left:.08em}   /* in its place: a tick as well as the colour */
+.sld-ghost{position:absolute;inset:0;width:100%;height:100%;border-radius:10px;opacity:0;pointer-events:none;transition:opacity .3s}
+.sld-peek .sld-ghost{opacity:.55}
+.sld-still .sld-ghost{transition:none}
+
+/* the grid that takes taps, drags and keyboard focus */
+.sld-grid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(var(--n),var(--t));grid-template-rows:repeat(var(--n),var(--t));
+  touch-action:none;cursor:pointer}
+.sld-row{display:contents}
+.sld-cell{position:relative;outline:none;border-radius:6px}
+.sld-cell.gap{box-shadow:inset 0 0 0 3px #fbf4e6;background:repeating-linear-gradient(45deg,transparent 0 10px,rgba(251,244,230,.12) 10px 20px);cursor:default}
+.sld-cell:focus-visible{outline:5px solid #ffd54f;outline-offset:-5px;box-shadow:inset 0 0 0 8px #1d1611}
+.sld-cell.hint::after{content:"";position:absolute;inset:3px;border-radius:6px;border:5px dashed #ffd54f;box-shadow:0 0 0 3px #1d1611,inset 0 0 0 3px #1d1611;
+  animation:sld-pulse 1.2s ease-in-out infinite alternate}
+@keyframes sld-pulse{from{opacity:1}to{opacity:.55}}
+
+.sld-msg{margin:0;flex:none;min-height:calc(2.6em + 16px);display:flex;align-items:center;justify-content:center;text-align:center;
+  padding:8px 14px;box-sizing:border-box;border-radius:12px;background:#fffaf0;color:#2b2118;width:100%;
+  font-size:calc(18px * min(var(--ts), 1.35));line-height:1.3}
+.sld-msg.won{font-weight:700;background:#fff3c4;border:3px solid #e0a11b}
+
+/* finished: the whole picture, no numbers, no seams */
+.sld-won .sld-last{visibility:visible}
+.sld-won .sld-num{display:none}
+.sld-won .sld-ghost{opacity:0}
+.sld-won .sld-tile{padding:0}
+.sld-won .sld-art{border-radius:0;box-shadow:none}
+.sld-won .sld-board{box-shadow:0 0 0 5px #ffd54f,0 6px 18px rgba(0,0,0,.35)}
+.sld-won .sld-grid{cursor:default}
+
+/* settings from the shell */
+:root[data-contrast=high] .sld-board{background:#000;box-shadow:0 0 0 4px #fff}
+:root[data-contrast=high] .sld-num{background:#000;border:3px solid #fff;color:#fff}
+:root[data-contrast=high] .sld-tile.home .sld-num{background:#004d00}
+:root[data-contrast=high] .sld-art{box-shadow:inset 0 0 0 2px #fff}
+:root[data-contrast=high] .sld-cell.gap{box-shadow:inset 0 0 0 4px #fff;background:#000}
+:root[data-contrast=high] .sld-cell:focus-visible{outline-color:#ffd400;box-shadow:inset 0 0 0 9px #000}
+:root[data-contrast=high] .sld-msg{background:#fff;color:#000;border:3px solid #000}
+:root[data-contrast=high] .sld-msg.won{background:#fff;border-color:#000}
+:root[data-table=light] .sld-msg{border:2px solid #6b5a48}
+:root[data-motion=reduce] .sld *{animation:none!important;transition:none!important}
+@media (prefers-reduced-motion:reduce){.sld *{animation:none!important;transition:none!important}}
+@media (forced-colors:active){
+  .sld-num{forced-color-adjust:none;background:#000;color:#fff;border-color:#fff}
+  .sld-cell.gap{border:3px dashed CanvasText}
+  .sld-cell:focus-visible{outline-color:Highlight}
+  .sld-cell.hint::after{border-color:Highlight}
+}

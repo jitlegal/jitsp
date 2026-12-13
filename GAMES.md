@@ -43,6 +43,15 @@ export default {
 };
 ```
 
+Optional module fields, for games played by two people (Checkers uses them):
+
+```js
+  setup?(recipe, ui),     // before starting: return true if the game takes over (e.g. asks for names, opens a room)
+  noSave?(recipe),        // true → never kept for "Keep going" (an online game lives between two devices)
+  shareable?(recipe),     // false → no "Send to family" for this recipe
+  againOpts?(recipe),     // extra choices for "Another …" (null for none)
+```
+
 ### Instance
 
 ```js
@@ -58,6 +67,9 @@ export default {
   stats?(),               // e.g. { moves } for finishText and the scrapbook
   snapshot?(),            // a canvas picture of the finished game (scrapbook + postcard)
   resize(),               // the play area changed size
+  away?(),                // the player went to the home screen (an online game says goodbye)
+  leaveQuestion?(),       // a question to ask before 🏠 Home leaves the game (or nothing to just go)
+  again?(),               // "Another …" on the finish screen: return true if the game handles it itself
   destroy(),              // remove listeners/DOM; the shell empties host afterwards
 }
 ```
@@ -71,6 +83,8 @@ onComplete()              the game is won/finished (call once)
 onPlace(last)             a satisfying "it fits" moment → chime/vibrate
 onTouch()                 any touch (hides tips)
 onZoomable(bool)          show/hide zoom buttons
+startNew(recipe)          start a new game from a recipe (two-player "Play again")
+goHome()                  leave the game for the home screen
 ```
 
 ## Rules for every game

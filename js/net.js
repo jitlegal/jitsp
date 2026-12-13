@@ -193,7 +193,7 @@ export function createRoom({ game = '', hostName = 'Host', transport = 'auto', c
   return { code, password, joinLink: `${base}#j=${code}.${password}`, transport,
     onJoinRequest(cb){ reqCb = cb; },
     approve(req){ if(pending.delete(req.id)) lsend('welcome', { password }, req.id); },
-    deny(req){ if(pending.delete(req.id)) lsend('deny', {}, req.id); },
+    deny(req, why){ if(pending.delete(req.id)) lsend('deny', why === 'full' ? { full: true } : {}, req.id); },   // 'full': the joiner is told the game has no room
     send(type, data, to){ if(!INTERNAL.has(type)) (to ? [to.id ?? to] : [...players.keys()]).forEach(id => send(type, data, id)); },
     on(type, cb){ allowed.add(type); return em.on(type, cb); },
     onPeers(cb){ return em.on('@peers', cb); },
@@ -203,13 +203,13 @@ export function createRoom({ game = '', hostName = 'Host', transport = 'auto', c
 
 /** Join a game. password → direct; code only → host must approve.
  *  status: 'connecting' | 'waiting-approval' | 'connected' | 'host-left' | 'denied' | 'full' | 'failed' | 'left' */
-export function joinRoom({ code, password = null, name = 'Guest', transport = 'auto', pid = null } = {}){
+export function joinRoom({ code, password = null, name = 'Guest', transport = 'auto', pid = null, game = 'quiz' } = {}){
   pid = typeof pid === 'string' && PID.test(pid) ? pid : null;
   const sid = b64u(rnd(9)), hello = lock => ({ name: cleanName(name), sid, ...(pid ? { pid } : {}), ...(lock ? { lock: true } : {}) });
   code = normalizeCode(code); const open = TRANSPORTS[transport], allowed = new Set(), em = emitter();
   const g = { status: 'connecting', host: null, transport, error: null, password: null };
   const set = s => { if(g.status !== s){ g.status = s; em.emit('@status', s); } };
-  let main = null, lobby = null, timer = null, gone = false, send = () => {};
+  let main = null, lobby = null, timer = null, gone = false, told = false, send = () => {};
   const arm = () => { clearTimeout(timer); timer = setTimeout(() => { if(g.status === 'connecting'){ g.error = FAIL_TEXT; set('failed'); } }, TIMEOUT_MS); };
   const connect = pw => {
     g.password = pw;                                  // kept by the caller so a reload can rejoin directly
@@ -217,6 +217,10 @@ export function joinRoom({ code, password = null, name = 'Guest', transport = 'a
     send = endpoint(main, allowed, (t, d, from) => {
       if(t === 'hello' && d?.host === true && (!g.host || g.host.id === from)){
         g.host = { id: from, name: cleanName(d.name), game: String(d.game || '').slice(0, 40) }; clearTimeout(timer); if(main.lock?.(from)) send('hello', hello(true), from); set('connected');   // re-hello: the host keeps this route
+        // the room runs a different game than the one this page joined for (e.g. a checkers code typed into quiz night's
+        // "Join a game"): the shell hears about it and can hand the person over to the right game (see main.js)
+        if(!told && g.host.game && g.host.game !== game){ told = true; const detail = { game: g.host.game, code, password: g.password, name: cleanName(name) };
+          setTimeout(() => dispatchEvent(new CustomEvent('fp-net-game', { detail })), 0); }
       } else if(t === 'full' && !g.host){ clearTimeout(timer); g.error = 'This game is full.'; set('full'); }
       else if(g.host && from === g.host.id){ if(t === 'bye'){ g.host = null; set('host-left'); } else if(!INTERNAL.has(t)) em.emit(t, d, g.host); }
     });
@@ -230,7 +234,7 @@ export function joinRoom({ code, password = null, name = 'Guest', transport = 'a
     const lsend = endpoint(lobby, new Set(), (t, d, from) => {
       if(!lobby) return;
       if(t === 'welcome' && typeof d?.password === 'string' && /^[A-Za-z0-9_-]{22}$/.test(d.password)){ lobby.close(); lobby = null; set('connecting'); arm(); connect(d.password); }
-      else if(t === 'deny'){ clearTimeout(timer); lobby.close(); lobby = null; set('denied'); }
+      else if(t === 'deny'){ clearTimeout(timer); lobby.close(); lobby = null; if(d?.full === true){ g.error = 'This game is full.'; set('full'); } else set('denied'); }
     });
     lobby.ev.peer = id => { lsend('knock', { name: cleanName(name) }, id); clearTimeout(timer); set('waiting-approval'); };
   }
