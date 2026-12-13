@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checkers test harness</title>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/checkers.css">
+<style>
+  html,body{margin:0;height:100%;background:var(--felt)}
+  #host{position:fixed;inset:0}
+</style>
+</head>
+<body>
+<!-- Developer harness: mounts the Checkers plug-in full-window with stub hooks.
+     Query: ?seed=123&a=0|1|2&j=0|1&y=1|0&scale=1..2&contrast=high&motion=reduce&announce=hook&top=px
+     window.T: { G (the module), game, recipe, events, said, best() → a strong move for your side, cellOf(square) } -->
+<main aria-label="Checkers test"><h1 class="ck-sr">Checkers test</h1><div id="host"></div></main>
+<div id="announce" class="sr-only" aria-live="polite"></div>
+<script type="module">
+  import G from './js/games/checkers.js';
+  const q = new URLSearchParams(location.search), num = (k, d) => q.has(k) ? +q.get(k) : d;
+  if (q.get('contrast')) document.documentElement.dataset.contrast = q.get('contrast');
+  if (q.get('motion')) document.documentElement.dataset.motion = q.get('motion');
+  const host = document.getElementById('host');
+  if (q.get('scale')) document.documentElement.style.setProperty('--card-scale', q.get('scale'));
+  if (q.get('top')) host.style.top = q.get('top') + 'px';
+  const events = [], said = [];
+  const hooks = {
+    onProgress: (d, t) => events.push(['progress', d, t]), onChange: () => events.push(['change']),
+    onComplete: () => events.push(['complete']), onPlace: last => events.push(['place', last]),
+    onTouch: () => {}, onZoomable: z => events.push(['zoomable', z]),
+  };
+  if (q.get('announce') === 'hook') hooks.announce = t => { said.push(t); document.getElementById('announce').textContent = t; };
+  const recipe = G.newRecipe(num('seed', 2024), { level: num('a', 0), jumps: num('j', 0), first: num('y', 1) });
+  const I = G._internal;
+  window.T = {
+    G, recipe, events, said, hooks,
+    get game() { return window.game; },
+    /** A strong move for your side in the current position (what Help would suggest), as a list of squares. */
+    best() { const g = window.game.G; return I.think(g.b, I.YOU, g.quiet, g.forced, 3, 99, 1000, window.game.partial).move?.p || null; },
+    cellOf: sq => I.cellOf(sq),
+    async mount(r, state) { const h = document.getElementById('host'); window.game?.destroy(); h.replaceChildren();
+      window.game = G.create(h, hooks); await window.game.load(r, { state }); return window.game; },
+  };
+  await T.mount(recipe);
+  addEventListener('resize', () => window.game?.resize());
+  window.ready = true;
+</script>
+</body>
+</html>
