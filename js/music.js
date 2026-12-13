@@ -51,7 +51,7 @@ const recDate = (d, y) => {                // '1921-12-14T00:00:00Z' -> 'Decembe
 
 // Made-up music first (calm, clean, works offline); the real 1900–1925 records are the 'Nostalgia' group.
 export const STATIONS = [
-  ...MOODS.map(m => ({ id: 'mood-' + m.id, name: m.name, emoji: m.emoji, blurb: m.blurb + ' — made up on this device' })),
+  ...MOODS.map(m => ({ id: 'mood-' + m.id, name: m.name, emoji: m.emoji, blurb: m.blurb })),
   { group: 'nostalgia', id: 'thisweek', name: 'This Week, Long Ago', emoji: '📅', blurb: `Records made this very week, 100+ years ago`,
     get q() { return thisWeekQuery(); } },
   { group: 'nostalgia', id: 'parlor',   name: 'Parlor Songs',    emoji: '🎙️', blurb: `Sing-along songs of 1900–${PD_YEAR}`,
@@ -70,11 +70,12 @@ export const STATIONS = [
     q: '(subject:Hymn OR subject:Hymns OR subject:Sacred)' },
   { group: 'nostalgia', id: 'christmas', name: 'Christmas',      emoji: '🎄', blurb: 'Carols and Christmas songs', season: 12,
     q: 'subject:Christmas' },
-  { id: 'musicbox', name: 'Music Box',       emoji: '🎶', blurb: 'Gentle made-up tunes — works without internet' },
+  // The plain music box is now only the no-internet fallback; Music-Box Waltz is the station people pick.
+  { id: 'musicbox', name: 'Music Box',       emoji: '🎶', blurb: 'Gentle made-up tunes — works without internet', hidden: true },
 ];
 
 function loadSettings() {
-  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) return s; } catch (_) {}
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) { if (s.station === 'musicbox') s.station = 'mood-parlor'; return s; } } catch (_) {}   // Music Box merged into Music-Box Waltz
   return { on: false, station: 'mood-calm', volume: 0.5, restore: true };
 }
 function saveSettings(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (_) {} }

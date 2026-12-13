@@ -67,7 +67,7 @@ function buildMusicDialog(){
   const on = music.playing || musicState === 'loading';
   const vol = h('input', { type:'range', min:0, max:1, step:.05, value: music.volume, 'aria-label':'Volume', 'aria-valuetext': `${Math.round(music.volume*100)} percent`,
     oninput: e => { music.setVolume(+e.target.value); e.target.setAttribute('aria-valuetext', `${Math.round(+e.target.value*100)} percent`); } });
-  const groups = [['', STATIONS.filter(s => s.group !== 'nostalgia')], [`Nostalgia: real records from 1900–${PD_YEAR}`, STATIONS.filter(s => s.group === 'nostalgia' && (!s.season || s.season === new Date().getMonth() + 1))]].filter(([,l]) => l.length);
+  const groups = [['', STATIONS.filter(s => s.group !== 'nostalgia' && !s.hidden)], [`Nostalgia: real records from 1900–${PD_YEAR}`, STATIONS.filter(s => s.group === 'nostalgia' && (!s.season || s.season === new Date().getMonth() + 1))]].filter(([,l]) => l.length);
   const nowBlock = nowPlaying && on ? h('div', { class:'now record' },
       nowPlaying.image && /^https:\/\/archive\.org\//.test(nowPlaying.image) ? h('img', { src: nowPlaying.image, alt:'The original record label', loading:'lazy', onerror: e => e.target.remove() }) : null,
       h('div', {}, h('small', { class:'muted' }, musicState === 'loading' ? 'Finding a record…' : 'Now playing'),
@@ -88,8 +88,8 @@ function buildMusicDialog(){
         h('span', { 'aria-hidden':'true' }, '🚫 '), 'Never play this again') : null) : null,
     h('button', { class:'secondary', style:'margin-top:10px;width:100%', onclick: () => { musicPanelOpen = false; openPlaylistsDialog({ dialog, closeDialog, h, toast, announce, music }); } }, '📋 My playlists'),
     musicFindBlock(), tuneWordBlock(),
-    groups.map(([label, list]) => [h('h3', { style:'margin:16px 0 0;font:600 20px var(--title)' }, label || 'Made for you'),
-      h('div', { class:'stations chips', role:'group', 'aria-label': label || 'Music stations' }, list.map(st => h('button', { class: st.id === music.station ? 'on' : '', 'aria-pressed': String(st.id === music.station), onclick: () => music.play(st.id) },
+    groups.map(([label, list]) => [h('h3', { style:'margin:16px 0 0;font:600 20px var(--title)' }, label || 'Made-up music — works without internet'),
+      h('div', { class:'stations chips', role:'group', 'aria-label': label || 'Made-up music' }, list.map(st => h('button', { class: st.id === music.station ? 'on' : '', 'aria-pressed': String(st.id === music.station), onclick: () => music.play(st.id) },
         h('b', {}, h('span', { 'aria-hidden':'true' }, `${st.emoji} `), st.name), h('small', {}, st.blurb))))]),
     typeof music.setRestore === 'function' ? h('div', { class:'switch' },
       h('span', {}, 'Smooth out old-record crackle', h('small', { class:'muted', style:'display:block;font-weight:400' },

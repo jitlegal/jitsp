@@ -47,7 +47,7 @@ export function openSettings(){
     h('p', { class:'muted', style:'margin-top:18px' }, `Version ${shell.version}. `, 'Your games and photos stay on this device. Shared photos travel inside the link itself. Surprise photos come from Lorem Picsum (Unsplash photographers); music from the Internet Archive.'));
 }
 
-// ---------------- share an idea (Netlify Forms; nothing else leaves the device) ----------------
+// ---------------- share an idea (Netlify Forms; nothing else leaves the device; other hosts say so kindly) ----------------
 export function ideaDialog(){
   const draft = LS.get('jig.ideaDraft', {}), kinds = [['idea','💡 An idea'],['problem','🐞 Something isn’t working'],['kind','💛 Kind words']];
   let kind = draft.kind || 'idea';
@@ -65,8 +65,14 @@ export function ideaDialog(){
     const a = shell.active();
     const context = ctx.checked ? `${a ? a.game.name + ' · ' + a.game.describe(a.recipe) : 'Home'} · ${innerWidth}×${innerHeight} · ${navigator.language}` : '';
     try{
-      const r = await fetch('/', { method:'POST', headers:{ 'Content-Type':'application/x-www-form-urlencoded' },
+      const r = await fetch(location.pathname, { method:'POST', headers:{ 'Content-Type':'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ 'form-name':'ideas', 'bot-field':'', kind, message: msg.value.trim().slice(0, 2000), name: name.value.trim().slice(0, 60), contact: contact.value.trim().slice(0, 120), context }).toString() });
+      if(r.status === 404 || r.status === 405){                // this copy is on a host without form handling (e.g. GitHub Pages)
+        send.disabled = false; send.textContent = 'Send';
+        dialog(h('h2', {}, 'Messages can’t be sent from this copy'), h('p', { class:'big' }, 'This copy of the app isn’t set up to receive messages. Your words are saved here — you could tell the person who shared the app with you instead.'),
+          h('button', { class:'primary', style:'width:100%', autofocus:true, onclick: closeDialog }, 'OK'));
+        return;
+      }
       if(!r.ok) throw new Error(r.status);
       LS.del('jig.ideaDraft');
       dialog(h('h2', {}, 'Thank you! 💛'), h('p', { class:'big' }, 'Your message is on its way. Ideas like yours make this better for everyone.'),

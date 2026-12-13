@@ -11,10 +11,11 @@
 // a generated reverb, and a soft mastering chain (high frequencies rolled off; limiter).
 
 export const MOODS = [
-  { id: 'calm',   name: 'Calm',         emoji: '🌙', blurb: 'Slow, soft piano over a gentle hum' },
-  { id: 'warm',   name: 'Warm',         emoji: '☕', blurb: 'Easy-going electric piano with a little swing' },
-  { id: 'bubbly', name: 'Bubbly',       emoji: '🫧', blurb: 'Playful marimba with a skip in its step' },
-  { id: 'parlor', name: 'Parlor Waltz', emoji: '🎠', blurb: 'Music-box waltzes with a touch of accordion' },
+  // Names say what you'll hear (ids never change: they are stored in playlists, links and backups).
+  { id: 'calm',   name: 'Quiet Piano',     emoji: '🌙', blurb: 'Slow, soft piano over a gentle hum' },
+  { id: 'warm',   name: 'Easy Swing',      emoji: '☕', blurb: 'Easy-going electric piano with a little swing' },
+  { id: 'bubbly', name: 'Sunny & Bouncy',  emoji: '🫧', blurb: 'Playful marimba with a skip in its step' },
+  { id: 'parlor', name: 'Music-Box Waltz', emoji: '🎠', blurb: 'Music-box waltzes with a touch of accordion' },
 ];
 const moodOk = m => MOODS.some(x => x.id === m) ? m : 'calm';
 

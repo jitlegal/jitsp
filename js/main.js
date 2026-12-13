@@ -14,7 +14,7 @@ import { safePath } from './games/jigsaw.js';
 import { readJoinHash } from './net.js';
 import * as fam from './family.js';
 
-const APP_VERSION = '2026.12.13-r16';                // shown in Settings so you can tell an update has arrived
+const APP_VERSION = '2026.12.13-r17';                // shown in Settings so you can tell an update has arrived
 const randSeed = () => (Math.random()*2**31)|0;
 const SIZES = [[6,'Easy'],[12,'Relaxed'],[24,'Challenge'],[48,'Expert']];
 const jigsaw = getGame('jigsaw');

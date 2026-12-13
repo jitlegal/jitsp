@@ -31,7 +31,7 @@ export function cleanRef(r) {
   return null;
 }
 const refKey = r => r.k === 'c' ? `c:${r.seed}:${r.mood}` : `r:${r.id}`;
-const moodName = id => (MOODS.find(m => m.id === id) || {}).name || 'Calm';
+const moodName = id => (MOODS.find(m => m.id === id) || {}).name || 'Quiet Piano';
 export const describeRef = r => r.k === 'c' ? `Composed · ${moodName(r.mood)}` : [r.artist, r.year].filter(Boolean).join(' · ') || 'Old record';
 
 // ---------- storage ----------
