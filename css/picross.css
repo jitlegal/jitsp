@@ -1,0 +1,113 @@
+/* Picture Cross — calm, high-contrast picture-logic puzzle. Sizes come from JS: --cell (one square), --n (squares a side). */
+.pcx{position:absolute;inset:0;display:flex;gap:10px;padding:10px;box-sizing:border-box;
+  font-family:var(--font,'Atkinson Hyperlegible',system-ui,sans-serif);user-select:none;-webkit-user-select:none;
+  --ink:#2b2118;--paper:#fff;--card:#fbf4e6;--line:#9c917c;--thick:#2b2118;--mark:#5a4a3a;--hl:#fff1c2;--sel:#ffe08a;--focus:#1558b0;
+  --clue:#2b2118;--clue-done:#4e5d4b;--clue-done-bg:#e4eee0;--tick:#1b6e2a;--bad:#b3261e;--bad2:#f4c7c3;--hint:#f2b632;--hint-line:#8a5300;
+  --ts:var(--card-scale,1);--cell:40px;--n:5;
+  --cf:clamp(min(calc(13px * var(--ts)), calc(var(--cell) * .9)), min(calc(var(--cell) * .5 * var(--ts)), calc(var(--cell) * .62)), 40px)}
+.pcx-portrait{flex-direction:column;justify-content:flex-start}
+.pcx-landscape{flex-direction:row;justify-content:center;align-items:center}
+.pcx-sr{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+
+/* the board scrolls when zoomed in; the clues stay pinned to the top and left */
+.pcx-scroll{flex:0 0 auto;min-width:0;min-height:0;overflow:auto;display:flex;overscroll-behavior:contain;border-radius:14px}
+.pcx.pcx-measure .pcx-side,.pcx.pcx-measure .pcx-msg{flex:none}
+.pcx.pcx-measure .pcx-msg{height:calc(2.6em + 16px);overflow:hidden}
+.pcx-board{margin:auto;flex:none;display:grid;grid-template-columns:auto auto;grid-template-rows:auto auto;background:var(--card);border-radius:14px;padding:8px;
+  box-shadow:0 6px 18px rgba(0,0,0,.3)}
+.pcx-corner{grid-area:1/1;position:sticky;top:0;left:0;z-index:3;background:var(--card)}
+.pcx-cols{grid-area:1/2;position:sticky;top:0;z-index:2;background:var(--card);display:grid;grid-template-columns:repeat(var(--n),var(--cell));padding:0 3px;align-items:stretch}
+.pcx-rows{grid-area:2/1;position:sticky;left:0;z-index:2;background:var(--card);display:grid;grid-template-rows:repeat(var(--n),var(--cell));padding:3px 0}
+.pcx-grid{grid-area:2/2;display:grid;grid-template-columns:repeat(var(--n),var(--cell));grid-auto-rows:var(--cell);border:3px solid var(--thick);background:var(--paper);
+  touch-action:none;outline:none}
+.pcx-zoomed .pcx-grid{touch-action:pan-x pan-y}
+.pcx-row{display:contents}
+
+/* clues: row clues read left to right, column clues top to bottom; a tick and muted text once a line is satisfied */
+.pcx-clue{box-sizing:border-box;display:flex;font-size:var(--cf);font-weight:700;color:var(--clue);line-height:1;border-radius:6px;transition:background-color .15s}
+.pcx-rc{flex-direction:row;align-items:center;justify-content:flex-end;gap:calc(var(--cf) * .3);padding:0 calc(var(--cf) * .4) 0 calc(var(--cf) * .2);white-space:nowrap}
+.pcx-cc{flex-direction:column;align-items:center;justify-content:flex-end;gap:calc(var(--cf) * .12);padding:calc(var(--cf) * .2) 0 calc(var(--cf) * .35)}
+.pcx-nums{display:flex;gap:calc(var(--cf) * .45);align-items:center}
+.pcx-cc .pcx-nums{flex-direction:column;gap:calc(var(--cf) * .18)}
+.pcx-tick{visibility:hidden;color:var(--tick);font-size:.85em;font-weight:700}
+.pcx-clue.ok{color:var(--clue-done);font-weight:400;background:var(--clue-done-bg)}
+.pcx-clue.ok .pcx-tick{visibility:visible}
+.pcx-rc.edge{border-bottom:2px solid #cbbd9f;border-bottom-left-radius:0;border-bottom-right-radius:0}
+.pcx-cc.edge{border-right:2px solid #cbbd9f;border-top-right-radius:0;border-bottom-right-radius:0}
+.pcx-clue.hl{background:var(--sel)}
+.pcx-clue.hint{background:var(--hint);color:var(--ink);outline:3px dashed var(--hint-line);outline-offset:-3px}
+
+/* squares */
+.pcx-cell{position:relative;box-sizing:border-box;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--paper);cursor:pointer;outline:none;
+  display:flex;align-items:center;justify-content:center;transition:background-color .12s}
+.pcx-row .pcx-cell:last-child{border-right:0}
+.pcx-row:last-child .pcx-cell{border-bottom:0}
+.pcx-cell.edge-r{border-right:3px solid var(--thick)}
+.pcx-cell.edge-b{border-bottom:3px solid var(--thick)}
+.pcx-cell.hl{background:var(--hl)}
+.pcx-cell.sel{background:var(--sel)}
+.pcx-cell.f{background:var(--ink)}
+.pcx-cell.x::after{content:"✕" / "";color:var(--mark);font-size:calc(var(--cell) * .6);font-weight:700;line-height:1}
+.pcx-cell.g::after{content:"" / "";width:24%;height:24%;border-radius:50%;background:#fffaf0}
+/* the chosen square: a blue ring with a white inner ring, clear on light and dark squares */
+.pcx-cell.sel::before{content:"" / "";position:absolute;inset:1px;border:3px solid var(--focus);border-radius:3px;box-shadow:inset 0 0 0 2px #fff;pointer-events:none;z-index:1}
+.pcx-cell:focus-visible::before{content:"" / "";position:absolute;inset:0;border:4px solid var(--focus);border-radius:3px;box-shadow:inset 0 0 0 2px #fff;pointer-events:none;z-index:1}
+/* gentle mistakes: colour AND stripes AND words (never colour alone) */
+.pcx-cell.f.bad{background:repeating-linear-gradient(135deg,var(--bad) 0 6px,var(--bad2) 6px 10px)}
+.pcx-cell.x.bad{background:repeating-linear-gradient(135deg,#fff 0 6px,#fbe3e1 6px 10px);box-shadow:inset 0 0 0 3px var(--bad)}
+.pcx-cell.x.bad::after{color:var(--bad)}
+/* Help: the line to look at */
+.pcx-cell.hint{outline:3px dashed var(--hint-line);outline-offset:-5px}
+.pcx-cell.hint:not(.f){background:#ffe9a8}
+.pcx-cell.glow{animation:pcx-glow 1.5s ease}
+@keyframes pcx-glow{0%{box-shadow:inset 0 0 0 calc(var(--cell) / 2) #ffd54f}100%{box-shadow:inset 0 0 0 0 #ffd54f}}
+.pcx-cell.nope{animation:pcx-nope .45s ease}
+@keyframes pcx-nope{20%{transform:translateX(-4px)}40%{transform:translateX(4px)}60%{transform:translateX(-3px)}80%{transform:translateX(2px)}}
+
+/* finished: the picture in colour */
+.pcx-done .pcx-cell{border-color:#f1ead9;cursor:default;transition:background-color .9s ease}
+.pcx-done .pcx-cell.edge-r,.pcx-done .pcx-cell.edge-b{border-color:#f1ead9}
+.pcx-done .pcx-cell.f{background:var(--pic,var(--ink))}
+.pcx-done .pcx-cell.x::after,.pcx-done .pcx-cell.g::after{content:none}
+.pcx-done .pcx-grid{border-color:var(--pic,var(--ink))}
+.pcx-done .pcx-board{outline:5px solid #ffd54f;outline-offset:-5px}
+.pcx-done .pcx-tools{display:none}
+
+/* tools: two big switches; the chosen one is unmistakable (colour + tick + border) */
+.pcx-side{flex:none;display:flex;flex-direction:column;gap:8px;align-items:stretch;justify-content:center;min-height:0}
+.pcx-landscape .pcx-side{width:clamp(170px,27%,300px);align-self:stretch}
+.pcx-portrait .pcx-side{flex:1 1 0;justify-content:flex-start;width:100%;max-width:640px;margin:0 auto}
+.pcx-tools{display:flex;gap:10px}
+.pcx-landscape .pcx-tools{flex-direction:column}
+.pcx-tool{flex:1 1 0;min-height:60px;min-width:44px;display:flex;align-items:center;justify-content:center;gap:10px;padding:6px 12px;border-radius:16px;
+  border:3px solid #d9c7a3;background:#fffaf0;color:var(--ink);font:inherit;font-weight:700;font-size:calc(20px * min(var(--ts), 1.4));line-height:1.1;
+  box-shadow:0 3px 0 #d9c7a3;cursor:pointer}
+.pcx-tool:active{transform:translateY(2px);box-shadow:0 1px 0 #d9c7a3}
+.pcx-tool:focus-visible{outline:4px solid #ffd54f;outline-offset:3px}
+.pcx-tool-ico{font-size:1.25em;line-height:1}
+.pcx-tool[aria-pressed=true]{background:#2e7d32;color:#fff;border-color:#1b5e20;box-shadow:0 3px 0 #1b5e20}
+.pcx-tool[aria-pressed=true] .pcx-tool-txt::after{content:" ✓" / ""}
+.pcx-msg{margin:0;padding:8px 12px;border-radius:12px;background:#fffaf0;color:var(--ink);font-size:calc(18px * min(var(--ts), 1.35));line-height:1.3;
+  min-height:calc(2.6em + 16px);flex:0 1 auto;overflow-y:auto;display:flex;align-items:safe center;justify-content:center;text-align:center;box-sizing:border-box}
+.pcx-msg:focus-visible{outline:4px solid #ffd54f;outline-offset:2px}
+.pcx-msg.won{font-size:calc(24px * min(var(--ts), 1.4));font-weight:700;background:#fff3c4;border:3px solid var(--hint)}
+
+/* settings from the shell */
+:root[data-motion=reduce] .pcx *{animation:none!important;transition:none!important}
+@media (prefers-reduced-motion:reduce){.pcx *{animation:none!important;transition:none!important}}
+:root[data-contrast=high] .pcx{--ink:#000;--line:#000;--thick:#000;--mark:#000;--hl:#fff6b0;--sel:#ffd400;--card:#fff;--clue:#000;--clue-done:#000;--clue-done-bg:#fff;
+  --tick:#005a00;--focus:#0033aa;--hint-line:#000}
+:root[data-contrast=high] .pcx-board{border:3px solid #000;box-shadow:none}
+:root[data-contrast=high] .pcx-clue.ok .pcx-num{text-decoration:line-through;text-decoration-thickness:2px}
+:root[data-contrast=high] .pcx-tool{border:3px solid #000;box-shadow:none;background:#fff}
+:root[data-contrast=high] .pcx-tool[aria-pressed=true]{background:#ffd400;color:#000;border-color:#000;box-shadow:0 0 0 3px #fff}
+:root[data-contrast=high] .pcx-msg{border:3px solid #000;background:#fff;color:#000}
+:root[data-contrast=high] .pcx-clue.edge{border-color:#000}
+@media (forced-colors:active){
+  .pcx-cell.f{forced-color-adjust:none;background:CanvasText}
+  .pcx-cell.f.bad{forced-color-adjust:none;background:repeating-linear-gradient(135deg,CanvasText 0 6px,Canvas 6px 10px)}
+  .pcx-cell.sel::before,.pcx-cell:focus-visible::before{border-color:Highlight}
+  .pcx-clue.hl,.pcx-clue.hint{outline:3px solid Highlight;outline-offset:-3px}
+  .pcx-tool{border:2px solid ButtonText}
+  .pcx-tool[aria-pressed=true]{outline:3px solid Highlight}
+}

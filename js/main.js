@@ -9,12 +9,12 @@ import { picSize, toCanvas, fromBlob, toBlob, imageFor, sceneFor } from './pictu
 import { music } from './music-ui.js';
 import { checkBackupLink, initBackup, stateOf } from './backup-ui.js';
 import { applyLook, openSettings, ideaDialog, initSettings } from './settings-ui.js';
-import { GAMES, gameOf, getGame } from './games/registry.js';
+import { GAMES, gameOf, getGame, playable, noteOf } from './games/registry.js';
 import { safePath } from './games/jigsaw.js';
 import { readJoinHash } from './net.js';
 import * as fam from './family.js';
 
-const APP_VERSION = '2026.12.11-r14';                // shown in Settings so you can tell an update has arrived
+const APP_VERSION = '2026.12.13-r15';                // shown in Settings so you can tell an update has arrived
 const randSeed = () => (Math.random()*2**31)|0;
 const SIZES = [[6,'Easy'],[12,'Relaxed'],[24,'Challenge'],[48,'Expert']];
 const jigsaw = getGame('jigsaw');
@@ -113,7 +113,7 @@ async function startGame(recipe, { source, embed, resume, daily, challenge } = {
     $('#tidyBtn').classList.toggle('hidden', !inst.tidy);
     $('#edgesBtn').classList.toggle('hidden', !(inst.setFilter && inst.edgesUseful)); paintEdges();
     $('#peekBtn').classList.toggle('hidden', !inst.setPeek); $('#peekBtn').setAttribute('aria-pressed', 'false');
-    hooks.onZoomable(game.usesPicture && recipe.n >= 49);
+    if(game.usesPicture) hooks.onZoomable(recipe.n >= 49); else if(!inst.zoomIn) hooks.onZoomable(false);
     const p = inst.progress(); hooks.onProgress(p.done, p.total);
     if(!resume) await current.save({ recipe, state: inst.state(), seconds: 0, progress: p, image: blob, daily: active.daily, challenge: active.challenge });
     hideToast();
@@ -229,8 +229,7 @@ function shareDialog(g, done){
   if(!publicBase()) toast('Sharing works from the app’s web address, not from this computer’s test copy.', 6000);
   const update = () => {
     const name = nameIn.value.trim(), note = noteIn.value.trim();
-    const { f, m, ...base } = g.recipe;
-    link = makeLink({ ...base, ...(name ? { f:name } : {}), ...(note ? { m:note } : {}) }, embed);
+    link = makeLink({ ...playable(g.recipe), ...(name ? { f:name } : {}), ...(note ? { note } : {}) }, embed);
     const msg = `${name || 'Someone'} sent you a ${noun}${note ? ` — “${note}”` : ''}. Tap to play: ${link}`;
     sms.href = smsHref(msg); mail.href = mailHref(`${name || 'Someone'} sent you a ${noun}`, msg);
     const qr = qrCanvas(link, 360);
@@ -265,7 +264,7 @@ function checkIncoming(){
   const game = gameOf(got.raw), recipe = game && game.normalize(got.raw);
   if(!recipe){ toast('That link doesn’t open a game this app knows.'); history.replaceState(null, '', location.pathname + location.search); return; }
   if(fam.incoming(got, recipe, game)) return;             // a family challenge (results checked strictly; bad ones open as a plain game)
-  const from = cleanText(got.raw.f, 40), note = cleanText(got.raw.m, 120);
+  const from = cleanText(got.raw.f, 40), note = cleanText(noteOf(got.raw), 120);
   if(from) recipe.f = from;
   dialog(
     h('h2', {}, `💌 ${from || 'Someone'} sent you a ${game.noun}!`),
@@ -429,7 +428,7 @@ async function albumItem(it){
   const g = { game, recipe: it.recipe, img: game.usesPicture ? img : null, pic: img, title: it.title, seconds: it.seconds, stats: it.stats, embed: it.embed };
   dialog(h('h2', {}, it.title), img ? h('img', { class:'win-pic', src: img.toDataURL('image/jpeg', .7), alt: it.title }) : null,
     h('div', { class:'stack' },
-      h('button', { class:'primary', onclick: () => { closeDialog(); const { d, f, m, ...r } = it.recipe;
+      h('button', { class:'primary', onclick: () => { closeDialog(); const r = playable(it.recipe);
         startGame(game.usesPicture ? { ...r, k: randSeed() } : r, game.usesPicture ? { source: img } : {}); } }, `${game.emoji} Play it again`),
       h('button', { class:'secondary', onclick: () => shareDialog(g, true) }, '💌 Share with family'),
       h('button', { class:'secondary', onclick: async () => { await album.remove(it.id); closeDialog(); toast('Removed from your scrapbook.'); } }, '🗑️ Remove')));

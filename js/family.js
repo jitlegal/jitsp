@@ -3,7 +3,7 @@
 // Anything that arrives in a link is untrusted: it is validated strictly and shown with textContent only.
 import { LS, settings, streak, gameStreak, today, extras } from './store.js';
 import { publicBase, makeChallengeLink, unpackJSON, photoForLink, qrCanvas, copy, smsHref, mailHref, QR_MAX } from './share.js';
-import { gameOf, getGame } from './games/registry.js';
+import { gameOf, getGame, playable } from './games/registry.js';
 import { cleanText, isIOS, installed as standalone } from './ui.js';
 
 const $ = s => document.querySelector(s);
@@ -101,7 +101,7 @@ export function cleanResults(v, allowBlank = false){
 }
 export const readResults = packed => cleanResults(unpackJSON(packed));
 const sameRes = (a, b) => !!a && !!b && a.n === b.n && a.t === b.t && a.h === b.h && a.d === b.d;
-const baseRecipe = r => { const { f, m, ...b } = r; return b; };
+const baseRecipe = r => playable(r);
 function idOf(recipe){ const s = JSON.stringify(baseRecipe(recipe)); let x = 2166136261; for(const ch of s) x = Math.imul(x ^ ch.codePointAt(0), 16777619); return (x >>> 0).toString(36); }
 
 /** Saved challenges (localStorage is re-checked on every read, like any other input). */
