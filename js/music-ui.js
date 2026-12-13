@@ -105,6 +105,7 @@ function cacheLine(){
   return line;
 }
 $('#homeMusic').onclick = musicDialog;
+if($('#pdYear')) $('#pdYear').textContent = PD_YEAR;     // the public-domain year moves on each January
 $('#playMusic').onclick = musicDialog;
 // Browsers only allow sound after a tap: resume music on the first tap if it was on last time.
 if(music.enabled) addEventListener('pointerdown', function once(){ removeEventListener('pointerdown', once, true); if(!music.playing) music.play(); }, true);

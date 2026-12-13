@@ -338,3 +338,7 @@ fieldset.opt-group legend{font:600 21px var(--title);margin:0 0 6px;padding:0}
 .how-to summary{font-weight:700;cursor:pointer;min-height:48px;display:flex;align-items:center}
 .how-to p{margin:0 0 12px}
 :root[data-contrast=high] .how-to{border:3px solid #000}
+/* home: the scrapbook has its own card under the games */
+.scrap-card h2{margin:0 0 6px}
+.scrap-card p{margin:0 0 12px}
+.scrap-card button{width:100%}

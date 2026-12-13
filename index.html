@@ -85,11 +85,14 @@
   </section>
 
   <h2 class="section" id="gamesHeading">All games <span class="section-note">— choose how hard</span></h2>
-  <section class="tiles" id="gameTiles" aria-labelledby="gamesHeading">
-    <button class="tile" id="albumBtn"><span aria-hidden="true">🖼️</span>My scrapbook</button>
+  <section class="tiles" id="gameTiles" aria-labelledby="gamesHeading"></section>
+  <section class="card scrap-card" id="scrapCard" aria-labelledby="scrapTitle">
+    <h2 id="scrapTitle"><span aria-hidden="true">🖼️ </span>My scrapbook</h2>
+    <p id="scrapNote">Everything you finish is kept here, to look back on or play again.</p>
+    <button class="secondary" id="albumBtn">Open my scrapbook</button>
   </section>
   <p class="foot"><button class="linkish" id="ideaLink">💡 Have an idea? Tell us</button></p>
-  <p class="foot">Everything stays on this device. Music: public-domain records from 1900–1925, courtesy of the Internet Archive.</p>
+  <p class="foot">Everything stays on this device. Music: public-domain records from 1900–<span id="pdYear">1925</span>, courtesy of the Internet Archive.</p>
   <input id="file" type="file" accept="image/*" hidden>
 </main>
 
@@ -116,7 +119,7 @@
 
 <!-- ================= PLAY TOGETHER ================= -->
 <section id="party" class="screen hidden" aria-labelledby="partyTitle">
-  <nav class="bar" aria-label="Quiz night controls">
+  <nav class="bar" aria-label="Play together controls">
     <button id="partyLeave" aria-label="Leave"><span aria-hidden="true">🏠</span><span class="lbl" aria-hidden="true"> Leave</span></button>
     <span id="partyTitle" class="pq-title">Quiz night</span>
   </nav>

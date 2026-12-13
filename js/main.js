@@ -29,7 +29,7 @@ function show(id){
   for(const s of document.querySelectorAll('.screen')) s.classList.toggle('hidden', s.id !== id);
   document.body.classList.toggle('playing', id === 'play');
   if((id === 'play' || id === 'party') && !history.state?.play) history.pushState({play:1}, '');
-  if(id === 'home') refreshHome();
+  if(id === 'home'){ active?.inst.away?.(); refreshHome(); }      // away(): an online checkers game says goodbye when you go home
 }
 addEventListener('popstate', () => { if(!$('#play').classList.contains('hidden')) show('home'); else if(!$('#party').classList.contains('hidden')) partyLeave?.(); });
 
@@ -64,6 +64,8 @@ const hooks = {
   onPlace: last => { chime(last); navigator.vibrate?.(25); },
   onChange: () => active && saveProgress(),
   onComplete: () => finished(),
+  startNew: recipe => startGame(recipe),                            // checkers for two: "Play again" (the other player starts)
+  goHome: () => { if(history.state?.play) history.back(); else show('home'); },   // online checkers: "Back to the games"
   onTouch: () => {},
   onLayer: info => { paintEdges(); saveProgress(); if(!info.changed) return;
     if(info.ring == null){ announce('Every ring is done. All the pieces are showing again.'); toast('🎉 All rings done!', 3000); }
@@ -73,7 +75,7 @@ const hooks = {
   avoidRect: () => { const t = $('#thumbBtn').getBoundingClientRect(), c = $('#stage').getBoundingClientRect();
     return t.width ? { x:t.left-c.left-10, y:t.top-c.top-10, w:t.width+20, h:t.height+20 } : null; },
 };
-function saveProgress(){ if(!active) return; current.saveState(active.game.id, active.inst.state(), active.seconds, active.inst.progress()); }
+function saveProgress(){ if(!active || active.noSave) return; current.saveState(active.game.id, active.inst.state(), active.seconds, active.inst.progress()); }
 
 /** Start (or resume) any game from its recipe. source: a ready picture; embed: a photo from a link. */
 async function startGame(recipe, { source, embed, resume, daily, challenge } = {}){
@@ -106,16 +108,17 @@ async function startGame(recipe, { source, embed, resume, daily, challenge } = {
     await new Promise(r => requestAnimationFrame(r));
     const inst = game.create($('#stage'), hooks);
     active = { game, inst, recipe, img, title: game.title(recipe, recipe.f), seconds: resume?.seconds || 0, embed: recipe.src?.t === 'img' ? embed : null, daily: daily || resume?.daily || null,
-      challenge: fam.challengeOf(challenge || resume?.challenge), helps: 0 };
+      challenge: fam.challengeOf(challenge || resume?.challenge), helps: 0, noSave: !!game.noSave?.(recipe) };   // noSave: online checkers lives between two devices
     await inst.load(recipe, { image: img, state: resume?.state });
     // toolbar: only the buttons this game supports
     $('#undoBtn').classList.toggle('hidden', !inst.undo);
     $('#tidyBtn').classList.toggle('hidden', !inst.tidy);
     $('#edgesBtn').classList.toggle('hidden', !(inst.setFilter && inst.edgesUseful)); paintEdges();
     $('#peekBtn').classList.toggle('hidden', !inst.setPeek); $('#peekBtn').setAttribute('aria-pressed', 'false');
+    $('#shareNow').classList.toggle('hidden', game.shareable?.(recipe) === false);   // two-player checkers isn't sent as a link
     if(game.usesPicture) hooks.onZoomable(recipe.n >= 49); else if(!inst.zoomIn) hooks.onZoomable(false);
     const p = inst.progress(); hooks.onProgress(p.done, p.total);
-    if(!resume) await current.save({ recipe, state: inst.state(), seconds: 0, progress: p, image: blob, daily: active.daily, challenge: active.challenge });
+    if(!resume && !active.noSave) await current.save({ recipe, state: inst.state(), seconds: 0, progress: p, image: blob, daily: active.daily, challenge: active.challenge });
     hideToast();
     const focusable = $('#stage').querySelector('[tabindex="0"], canvas, button, [role=grid]');
     focusable?.focus({ preventScroll: true });
@@ -143,7 +146,12 @@ setInterval(() => {
 new ResizeObserver(() => { const hgt = Math.ceil($('.bar').getBoundingClientRect().height);
   if(!hgt) return; document.documentElement.style.setProperty('--bar-h', hgt + 'px');
   if(active && !$('#play').classList.contains('hidden')) active.inst.resize(); }).observe($('.bar'));
-$('#homeBtn').onclick = () => { if(history.state?.play) history.back(); else show('home'); };
+$('#homeBtn').onclick = () => {
+  const go = () => { if(history.state?.play) history.back(); else show('home'); }, ask = active?.inst.leaveQuestion?.();
+  if(!ask) return go();                                             // online checkers asks first: the other player is told
+  dialog(h('h2', {}, ask), h('div', { class:'stack' }, h('button', { class:'primary', autofocus:true, onclick: () => { closeDialog(); go(); } }, 'Yes, leave'),
+    h('button', { class:'secondary', onclick: closeDialog }, 'Keep playing')));
+};
 $('#peekBtn').onclick = () => { const i = active?.inst; if(!i?.setPeek) return; const on = !i.peek; i.setPeek(on); $('#peekBtn').setAttribute('aria-pressed', String(on)); announce(on ? 'Showing the picture faintly on the board.' : 'Picture hidden.'); };
 // tap the preview to tuck it away into a small corner button (and back); remembered between games
 const paintThumb = () => { const small = !!LS.get('jig.thumbSmall'); $('#thumbBtn').classList.toggle('tucked', small);
@@ -167,7 +175,7 @@ async function finished(){
   const g = active; if(!g || g.finished) return; g.finished = true;
   const name = settings.get().name, isDaily = g.game.id === 'jigsaw' && (g.recipe.d === today() || g.recipe.d === dayBefore(today()));
   const st = isDaily ? streak.complete(g.recipe.d) : g.daily && (g.daily === today() || g.daily === dayBefore(today())) ? gameStreak(g.game.id).complete(g.daily) : null;
-  current.clear(g.game.id);
+  if(!g.noSave) current.clear(g.game.id);
   fam.recordFinish(g, !!st);                              // today's details (Share my day) + this player's challenge result
   const fp = fam.finishParts(g, !!st);
   const pic = g.img || g.inst.snapshot?.() || null;
@@ -188,9 +196,9 @@ async function finished(){
       fp.block,
       st ? h('p', {}, st.count > 1 ? `🔥 That's ${st.count} days in a row!` : `🔥 Today’s ${isDaily ? 'puzzle' : g.game.id === 'solitaire' ? 'deal' : g.game.noun} is done. See you tomorrow for a new one!`) : null,
       h('div', { class:'stack' },
-        h('button', { class:'primary', autofocus:true, onclick: () => shareDialog(g, true) }, '💌 Share with family'),
+        g.game.shareable?.(g.recipe) === false ? null : h('button', { class:'primary', autofocus:true, onclick: () => shareDialog(g, true) }, '💌 Share with family'),
         ...fp.buttons,
-        h('button', { class:'secondary', onclick: () => { closeDialog(); anotherOfSame(g); } }, `${g.game.emoji} Another ${g.game.noun}`),
+        h('button', { class: g.game.shareable?.(g.recipe) === false ? 'primary' : 'secondary', autofocus: g.game.shareable?.(g.recipe) === false, onclick: () => { closeDialog(); anotherOfSame(g); } }, `${g.game.emoji} Another ${g.game.noun}`),
         h('button', { class:'secondary', onclick: () => { closeDialog(); show('home'); } }, '🏠 Choose a different game'),
         h('button', { class:'secondary', onclick: closeDialog }, g.game.usesPicture ? '🖼️ Look at the finished picture' : '👀 Look at the finished game')));
     announce(`Finished! ${g.game.finishText(g.recipe, g.seconds, g.inst.stats?.() || {})} ${fam.finishSay(g)}`);
@@ -212,7 +220,8 @@ function anotherOfSame(g){
     const sc = pickScene(randSeed());
     return startGame(newJigsaw({ t:'scene', id: sc, s: randSeed() }, g.recipe.n));
   }
-  startGame(g.game.newRecipe(randSeed(), optsFor(g.game)));
+  if(g.inst.again?.()) return;                                      // two-player checkers: the same two play again
+  startGame(g.game.newRecipe(randSeed(), { ...optsFor(g.game), ...(g.game.againOpts?.(g.recipe) || {}) }));
 }
 
 // ---------------- sharing ----------------
@@ -275,11 +284,11 @@ function checkIncoming(){
       h('button', { class:'secondary', onclick: () => { closeDialog(); history.replaceState(null, '', location.pathname + location.search); } }, 'Maybe later')));
 }
 // ---------------- play together (quiz night over WebRTC; loaded only when used) ----------------
-let partyLeave = null;
+let partyLeave = null, partyLeaveQ = '';
 const partyUI = () => ({ ...ui, settings, qrCanvas, copy,
-  show: (id, { title, onLeave }) => { $('#partyTitle').textContent = title; partyLeave = onLeave; show('party'); $('#partyStage').focus?.(); return $('#partyStage'); },
+  show: (id, { title, onLeave, leaveQ }) => { $('#partyTitle').textContent = title; partyLeave = onLeave; partyLeaveQ = leaveQ || ''; show('party'); $('#partyStage').focus?.(); return $('#partyStage'); },
   onExit: () => { partyLeave = null; if(history.state?.play) history.back(); else show('home'); } });
-$('#partyLeave').onclick = () => dialog(h('h2', {}, 'Leave quiz night?'), h('div', { class:'stack' },
+$('#partyLeave').onclick = () => dialog(h('h2', {}, partyLeaveQ || 'Leave quiz night?'), h('div', { class:'stack' },
   h('button', { class:'primary', autofocus:true, onclick: () => { closeDialog(); partyLeave?.(); } }, 'Yes, leave'),
   h('button', { class:'secondary', onclick: closeDialog }, 'Stay')));
 $('#partyHost').onclick = async () => (await import('./party.js')).openPartyHost(partyUI());
@@ -290,7 +299,27 @@ function checkPartyLink(){
   import('./party.js').then(m => m.openPartyJoin(partyUI(), j.password ? j : null));
   return true;
 }
-addEventListener('hashchange', () => checkPartyLink() || checkBackupLink() || checkIncoming());
+addEventListener('hashchange', () => checkCheckersLink() || checkPartyLink() || checkBackupLink() || checkIncoming());
+
+// ---------------- checkers for two (js/checkers-net.js, loaded only when used) ----------------
+// "Someone next to me" asks for names; "A family member far away" opens a room like quiz night's (code, link, QR).
+const twoUI = () => ({ ...partyUI(), guardNew, startGame: (r, o) => startGame(r, o),
+  openQuizJoin: link => import('./party.js').then(m => m.openPartyJoin(partyUI(), link)) });
+/** '#cj=HX7K2M': an invitation to a game of checkers (code only: the host lets the person in by name). */
+function checkCheckersLink(){
+  const m = /^#cj=([A-Za-z0-9-]{6,7})$/.exec(location.hash); if(!m) return false;
+  history.replaceState(null, '', location.pathname + location.search);
+  import('./checkers-net.js').then(n => n.openJoin(twoUI(), m[1]));
+  return true;
+}
+// A checkers code typed into quiz night's "Join a game": once the host has let them in, hand them over to checkers.
+addEventListener('fp-net-game', e => {
+  const d = e.detail; if(d?.game !== 'checkers' || typeof d.code !== 'string' || typeof d.password !== 'string') return;
+  const go = () => import('./checkers-net.js').then(n => n.joinApproved(twoUI(), d));
+  const back = !!history.state?.play;
+  partyLeave?.();                                                   // quiz night's guest steps out (and says goodbye)
+  if(back) addEventListener('popstate', () => setTimeout(go, 0), { once: true }); else go();
+});
 
 // ---------------- choosing a jigsaw ----------------
 function chooseSize(then){
@@ -398,6 +427,7 @@ function gameOptions(game){
       settings.set({ ['opts_' + game.id]: chosen }); closeDialog();
       toast(`Shuffling…`, 8000); await new Promise(r => setTimeout(r, 30));
       const recipe = game.newRecipe(randSeed(), chosen);
+      if(game.setup?.(recipe, twoUI())){ hideToast(); return; }        // checkers for two sets up its players first
       guardNew(game.id, () => startGame(recipe));
     } }, `Start ${game.name}`)));
 }
@@ -407,7 +437,7 @@ const countPlay = id => { const p = plays(); p[id] = Math.min(1e6, (+p[id] || 0)
 function renderGameTiles(){
   const p = plays(), order = GAMES.filter(g => g.id !== 'jigsaw').map((g, i) => [g, +p[g.id] || 0, i]).sort((a, b) => b[1] - a[1] || a[2] - b[2]).map(x => x[0]);
   $('#gameTiles').replaceChildren(...order.map(g =>
-    h('button', { class:'tile', onclick: () => gameOptions(g) }, h('span', { 'aria-hidden':'true' }, g.emoji), g.name)), $('#albumBtn'));
+    h('button', { class:'tile', onclick: () => gameOptions(g) }, h('span', { 'aria-hidden':'true' }, g.emoji), g.name)));
 }
 
 // ---------------- scrapbook ----------------
@@ -461,6 +491,8 @@ async function refreshHome(){
   $('#streakText').textContent = done ? `✓ Done today${st.count > 1 ? ` — 🔥 ${st.count} days in a row` : ''}. A new one arrives tomorrow.`
     : st.count > 0 ? `🔥 ${st.count} day${st.count>1?'s':''} in a row — keep it going!` : 'A new painted picture every day.';
   $('#todayBtn').textContent = done ? 'Play it again' : 'Start today’s puzzle';
+  const finishedCount = (await album.all()).length;
+  $('#scrapNote').textContent = finishedCount === 1 ? 'Your first finished game is here — look back at it, share it, or play it again.' : finishedCount ? `${finishedCount} finished so far — look back at them, share one, or play one again.` : 'Everything you finish is kept here, to look back on or play again.';
   $('#keepSafe').classList.toggle('hidden', !(isIOS && !installed() && !LS.get('jig.keepSafeSeen') && (current.all().length || (await album.all()).length)));
   const dailies = DAILY.map(getGame).filter(Boolean);
   $('#dealCard').classList.toggle('hidden', !dailies.length);
@@ -503,8 +535,12 @@ show('home');
 // a reload during quiz night rejoins the same game (host reopens the room; players keep their scores)
 let partyResumed = false;
 try{ partyResumed = !location.hash && !!(sessionStorage.getItem('fp-party-host') || sessionStorage.getItem('fp-party-guest')); }catch(_){}
-if(partyResumed) import('./party.js').then(m => m.resumeParty(partyUI()) || show('home'));
-else if(!checkPartyLink() && !checkBackupLink()) checkIncoming();
+// …and a reload during a game of checkers with someone far away picks it up again
+let ckResumed = false;
+try{ ckResumed = !location.hash && !!(sessionStorage.getItem('fp-ck-host') || sessionStorage.getItem('fp-ck-guest')); }catch(_){}
+if(ckResumed) import('./checkers-net.js').then(m => m.resume(twoUI()) || show('home'));
+else if(partyResumed) import('./party.js').then(m => m.resumeParty(partyUI()) || show('home'));
+else if(!checkCheckersLink() && !checkPartyLink() && !checkBackupLink()) checkIncoming();
 if('serviceWorker' in navigator && location.protocol === 'https:'){
   const hadController = !!navigator.serviceWorker.controller; let reloaded = false;
   // a new version took over: reload once so the update shows immediately (never on the very first install)
