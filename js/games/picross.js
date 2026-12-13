@@ -6,7 +6,8 @@
 // checked (by the same line solver that Help uses) to be solvable by line logic alone: no guessing, ever.
 //
 // Grandparent-first: big squares (zoom on small phones for the large size), a big Fill / Mark switch,
-// gentle mistakes shown straight away if wanted (colour AND a stripe pattern AND words), unlimited Undo,
+// a gentle mode that puts a wrong square right at once (with words saying why) and crosses off the rest of a
+// finished line, clues explained in plain words for the square you are on, unlimited Undo,
 // and Help that first points to a row or column where logic can make progress, then fills a square.
 //
 // Accessible: the squares are an ARIA grid with a roving tab stop. Arrow keys move, Space/Enter use the
@@ -61,6 +62,7 @@ const SIZES = [5, 8, 10];
 const SIZE_NAME = { 5: 'Small', 8: 'Medium', 10: 'Large' };
 const ZOOM = [44, 56, 72];                              // zoomed-in square sizes, used when the whole puzzle would be smaller
 const MIN_CELL = 24, MAX_CELL = 96, HIST = 120;
+const ZOOM_BELOW = 38;                                  // offer zoom only when the squares would be smaller than this
 const BLANK = 0, FILLED = 1, MARKED = 2;               // a square on the board; for the solver 0 = unknown, 1 = filled, 2 = empty
 
 function rng(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -159,6 +161,14 @@ function fromState(st, P) {
   } catch (_) { return null; }
 }
 
+/** A clue in plain words: [2, 2] → "fill 2, gap, 2". */
+function clueWords(clue, n) {
+  if (!clue.length) return 'leave it empty';
+  if (clue.length === 1) return clue[0] === n ? `fill all ${n}` : clue[0] === 1 ? 'fill just 1' : `fill ${clue[0]} together`;
+  return `fill ${clue.join(', gap, ')}`;
+}
+const INTRO = 'Each number is a block to fill.\nStart with the biggest numbers.';
+
 // ───────────────────────────── the game ─────────────────────────────
 let instances = 0;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -170,7 +180,7 @@ class PictureCross {
     this.zi = 0; this.levels = [40]; this.zoomable = false; this._done = false; this.press = null; this.timers = new Set();
     this.ok = { row: [], col: [] };
     const root = this.root = el('div', 'pcx'); root.setAttribute('role', 'region'); root.setAttribute('aria-label', 'Picture Cross');
-    const keys = el('p', 'pcx-sr', 'Picture Cross. The numbers beside each row and above each column are the lengths of its runs of filled squares, in order, with at least one empty square between runs. ' +
+    const keys = el('p', 'pcx-sr', 'Picture Cross. Each number beside a row or above a column is a block of filled squares there, in order, with at least one empty square between blocks. For example 2 2 means 2 filled, a gap, then 2 more. ' +
       'Arrow keys move between squares. Space or Enter uses the chosen tool, F fills a square, X marks it as empty, Backspace clears it. C reads the clues, H asks for help, U undoes, plus and minus zoom.');
     keys.id = `${this.ns}-keys`;
     this.live = null;
@@ -209,10 +219,13 @@ class PictureCross {
     this.hist = st ? st.hist : []; this.tool = st ? st.tool : FILLED; this.mistakes = st ? st.mistakes : 0; this.hints = st ? st.hints : 0;
     this.nudge = null; this.stamp++; this.zi = 0; this._zoomSaid = null;
     this._done = this._solved();
-    const firstOpen = this.P.giv.findIndex(g => !g);
+    this._build(); this._lines();
+    if (!st && this.gentle) for (const axis of ['row', 'col']) for (let k = 0; k < this.P.n; k++) if (this.ok[axis][k])
+      for (let t = 0; t < this.P.n; t++) { const i = idxOf(this.P.n, axis, k, t); if (this.cells[i] === BLANK) this.cells[i] = MARKED; }
+    const firstOpen = this.cells.findIndex(c => c === BLANK);
     this.sel = firstOpen < 0 ? 0 : firstOpen;
-    this._build(); this._lines(); this._layout();
-    if (this._done) this._showDone(); else this._note(this._toolNote());
+    this._layout();
+    if (this._done) this._showDone(); else this._note(INTRO);
     this._render(); this._progress();
     // the shell sets its zoom buttons after load(); say ours once it has
     this._later(() => this.hooks.onZoomable?.(this.zoomable), 0);
@@ -265,7 +278,7 @@ class PictureCross {
       this.hooks.onChange?.(); return;
     }
     this.nudge = { kind: 'line', ...best, stamp: this.stamp };
-    const name = `${best.axis} ${best.k + 1}`, clue = (best.axis === 'row' ? this.P.rows : this.P.cols)[best.k];
+    const name = `${best.axis === 'row' ? 'row' : 'column'} ${best.k + 1}`, clue = (best.axis === 'row' ? this.P.rows : this.P.cols)[best.k];
     this._render(); this._ensureVisible(idxOf(n, best.axis, best.k, best.fills.length ? best.fills[0] : best.empties[0]));
     const again = best.fills.length ? 'Press Help again and I’ll fill a square.' : 'Press Help again and I’ll mark them.';
     this._note(`Look at ${name}${best.fills.length ? '' : ': some squares must stay empty'}. ${again}`);
@@ -350,7 +363,7 @@ class PictureCross {
     this.root.classList.remove('pcx-measure');
     this.fit = lo;
     const was = this.zoomable;
-    this.zoomable = lo < ZOOM[0];
+    this.zoomable = lo < ZOOM_BELOW;
     this.levels = this.zoomable ? [lo, ...ZOOM.filter(z => z >= lo + 6)] : [lo];
     this.zi = Math.min(this.zi, this.levels.length - 1);
     this._setCell(this.levels[this.zi]);
@@ -392,7 +405,10 @@ class PictureCross {
   // ───── drawing ─────
   _lines() {
     const { n, rows, cols } = this.P;
-    for (let k = 0; k < n; k++) { this.ok.row[k] = sameRuns(cluesOf(lineOf(this.cells, n, 'row', k)), rows[k]); this.ok.col[k] = sameRuns(cluesOf(lineOf(this.cells, n, 'col', k)), cols[k]); }
+    // gentle: a clue is ticked only when its line is exactly right; classic: when its runs match the clue
+    const right = (axis, k) => { const a = lineOf(this.cells, n, axis, k); for (let t = 0; t < n; t++) if ((a[t] === FILLED) !== !!this.P.sol[idxOf(n, axis, k, t)]) return false; return true; };
+    const ok = (axis, k, clue) => this.gentle ? right(axis, k) : sameRuns(cluesOf(lineOf(this.cells, n, axis, k)), clue);
+    for (let k = 0; k < n; k++) { this.ok.row[k] = ok('row', k, rows[k]); this.ok.col[k] = ok('col', k, cols[k]); }
   }
   _copyOk() { return { row: this.ok.row.slice(), col: this.ok.col.slice() }; }
   _render() {
@@ -423,7 +439,6 @@ class PictureCross {
   _word(v, given) { return v === FILLED ? (given ? 'filled, given' : 'filled') : v === MARKED ? 'marked empty' : 'blank'; }
   _where(i) { const n = this.P.n; return `row ${((i / n) | 0) + 1}, column ${(i % n) + 1}`; }
   _cap(s) { return s[0].toUpperCase() + s.slice(1); }
-  _toolNote() { return this.tool === FILLED ? 'Tap a square to fill it. Tap again to clear.' : 'Tap a square to mark it ✕ (empty). Tap again to clear.'; }
   _note(t) { this.msg.textContent = t; this.msg.classList.remove('won'); this._fitMsg(); }
   /** A message too long for its box scrolls inside it; only then can the keyboard reach it to scroll. */
   _fitMsg() { if (this.msg.scrollHeight > this.msg.clientHeight + 1) this.msg.tabIndex = 0; else this.msg.removeAttribute('tabindex'); }
@@ -432,7 +447,10 @@ class PictureCross {
   _progress() { const { done, total } = this.progress(); this.hooks.onProgress?.(done, total); }
   _later(f, ms) { const t = setTimeout(() => { this.timers.delete(t); f(); }, ms); this.timers.add(t); }
   _focusSel() { const c = this.cellEls?.[this.sel]; if (c && this.root.contains(document.activeElement) && document.activeElement !== c) c.focus({ preventScroll: true }); }
-  _select(i, focus) { this.sel = i; this._render(); if (focus) this.cellEls[i].focus({ preventScroll: true }); this._ensureVisible(i); }
+  _select(i, focus) {
+    this.sel = i; this._render(); if (focus) this.cellEls[i].focus({ preventScroll: true }); this._ensureVisible(i);
+    if (!this._done && !(this.nudge && this.nudge.stamp === this.stamp)) this._note(this._clueNote(i));   // keep a Help pointer in view
+  }
   _flash(i, cls, ms = 1600) { const c = this.cellEls[i]; c.classList.remove(cls); void c.offsetWidth; c.classList.add(cls); this._later(() => c.classList.remove(cls), ms); }
 
   // ───── rules ─────
@@ -469,35 +487,58 @@ class PictureCross {
     if (this.cells[i] === BLANK) { this._tell(`${this._cap(this._where(i))} is already blank.`); return; }
     const before = this._copyOk(), ch = []; this._put(i, BLANK, ch); this._commit(ch, before);
   }
-  /** After a change: Undo history, line ticks, words, and the finish. */
+  /** After a change: gentle corrections, Undo history, line ticks, words, and the finish. */
   _commit(ch, before, how = 'tap') {
     if (!ch.length) return;
+    const n = this.P.n, count = ch.length / 2, v = this.cells[ch[0]], first = ch[0];
+    // gentle: a wrong square never stays wrong. A wrong fill becomes ✕ (it stays empty); a wrong ✕ becomes filled.
+    // (Undo still takes the whole move back, because the history keeps each square's value from before.)
+    const fixed = [];
+    if (this.gentle) for (let k = 0; k < ch.length; k += 2) {
+      const i = ch[k], c = this.cells[i];
+      if (this._wrongMove(i, c)) { this.cells[i] = c === FILLED ? MARKED : FILLED; fixed.push(i); }
+    }
+    this._lines();
+    // gentle: a finished line has its other squares crossed off, so it is plain that nothing more goes there
+    let crossed = 0;
+    if (this.gentle) for (const axis of ['row', 'col']) for (let k = 0; k < n; k++) if (this.ok[axis][k] && !before[axis][k]) {
+      for (let t = 0; t < n; t++) { const i = idxOf(n, axis, k, t); if (this.cells[i] === BLANK && this._put(i, MARKED, ch)) crossed++; }
+    }
     this.hist.push(ch); if (this.hist.length > HIST) this.hist.shift();
     this.stamp++;
-    this._lines();
     const solved = this._solved();
     if (solved) this._done = true;
     this._render(); this._progress(); this.hooks.onChange?.();
     if (solved) { this._finish(); return; }
-    // words: what happened, a gentle mistake, or a finished line
-    const n = this.P.n, count = ch.length / 2, v = this.cells[ch[0]];
+    for (const i of fixed) this._nope(i);
+    // words: what happened, a correction, a finished line, or what the clues here mean
     const newly = [];
     for (const axis of ['row', 'col']) for (let k = 0; k < n; k++) if (this.ok[axis][k] && !before[axis][k]) newly.push(`${axis === 'row' ? 'Row' : 'Column'} ${k + 1}`);
-    let wrong = 0; for (let k = 0; k < ch.length; k += 2) if (this._wrongMove(ch[k], this.cells[ch[k]])) wrong++;
     const did = v === FILLED ? 'filled' : v === MARKED ? 'marked empty' : 'cleared';
-    let text = count > 1 || how === 'drag' ? `${count} square${count === 1 ? '' : 's'} ${did}.` : `${this._cap(this._where(ch[0]))} ${did}.`;
-    if (this.gentle && wrong) {
-      text = count > 1 ? `${text} ${wrong === 1 ? 'One of them isn’t' : `${wrong} of them aren’t`} right: tap ${wrong === 1 ? 'it' : 'them'} again to clear.`
-        : v === FILLED ? `${this._cap(this._where(ch[0]))} should stay empty. Tap it again to clear it.` : `${this._cap(this._where(ch[0]))} is part of the picture. Tap it again to clear the mark.`;
-      this._tell(text); return;
+    const text = count > 1 || how === 'drag' ? `${count} square${count === 1 ? '' : 's'} ${did}.` : `${this._cap(this._where(first))} ${did}.`;
+    if (fixed.length) {
+      const i = fixed[0], one = fixed.length === 1, empty = this.cells[i] === MARKED;
+      const note = one ? (empty ? 'Not that one: that square stays empty, so it gets a ✕.' : 'Not that one: that square is part of the picture, so I’ve filled it.')
+        : `${fixed.length} of those weren’t right, so I’ve put them right.`;
+      this._note(note);
+      this._say(one ? `Not that one: ${this._where(i)} ${empty ? 'stays empty, so it is marked with a cross' : 'is part of the picture, so I’ve filled it'}.` : `${note} Filled squares are part of the picture; crossed squares stay empty.`);
+      return;
     }
     if (newly.length) {
       const list = newly.length > 1 ? `${newly.slice(0, -1).join(', ')} and ${newly.at(-1)} are` : `${newly[0]} is`;
-      this._tell(`${text} ${list} done ✓`);
-      if (!this.gentle || !wrong) this.hooks.onPlace?.(false);
+      const rest = crossed ? (newly.length > 1 ? '\nTheir other squares get a ✕.' : '\nIts other squares get a ✕.') : '';
+      this._note(`${list} done ✓${rest}`);
+      this._say(`${how === 'help' ? '' : `${text} `}${list} done.${crossed ? ' The other squares there stay empty, so they are marked with a cross.' : ''}`);
+      this.hooks.onPlace?.(false);
       return;
     }
-    this._say(text); this._note(this._toolNote());
+    this._say(text); this._note(this._clueNote(this.sel));
+  }
+  /** The selected square's row and column clues, in words. */
+  _clueNote(i) {
+    const { n, rows, cols } = this.P, y = (i / n) | 0, x = i % n;
+    const one = (name, k, clue, ok) => `${name} ${k + 1}: ${ok ? 'done ✓' : clueWords(clue, n)}`;
+    return `${one('Row', y, rows[y], this.ok.row[y])}\n${one('Column', x, cols[x], this.ok.col[x])}`;
   }
   _finish() {
     this.nudge = null; this.zi = 0; this._applyZoomQuiet();
@@ -558,7 +599,7 @@ class PictureCross {
       this._commit(ch, before, 'help'); if (this._done) return;
       for (let k = 0; k < ch.length; k += 2) this._flash(ch[k], 'glow');
       this._focusSel(); this._ensureVisible(this.sel);
-      this._tell(`I marked ${ch.length / 2} square${ch.length > 2 ? 's' : ''} in ${use.axis} ${use.k + 1} that stay${ch.length > 2 ? '' : 's'} empty.`);
+      this._tell(`I marked ${ch.length / 2} square${ch.length > 2 ? 's' : ''} in ${use.axis === 'row' ? 'row' : 'column'} ${use.k + 1} that stay${ch.length > 2 ? '' : 's'} empty.`);
     }
   }
   _readClues() {
@@ -652,14 +693,14 @@ const picross = {
   id: 'picross', name: 'Picture Cross', emoji: '🖍️',
   blurb: 'Use the number clues to fill in squares and reveal a hidden picture',
   usesPicture: false, zoomable: false, noun: 'picture puzzle', unit: 'squares',
-  tip: 'The numbers by each row and column say how many squares to fill in a row, in order, with a gap between each group. ' +
-    'Tap a square to fill it; choose ✕ Mark for squares you know stay empty. Tap again to clear. 💡 Help shows where to look.',
+  tip: 'Each number is a block of filled squares in that row or column, in order. “2 2” means 2 filled, a gap, then 2 more. ' +
+    'Tap a square to fill it ■. Switch to ✕ Mark for squares you know stay empty. Stuck? Press 💡 Help.',
   keys: 'Arrow keys move, Space fills or marks with the chosen tool, F fills, X marks, C reads the clues, H for help, U to undo.',
   css: 'css/picross.css',
   daily: { size: 5, mistakes: 1 },   // the daily one uses these choices (shown on the home screen)
   options: [
     { key: 'size', label: 'How big?', choices: [[5, 'Small 5×5 (gentle)'], [8, 'Medium 8×8'], [10, 'Large 10×10']], default: 5 },
-    { key: 'mistakes', label: 'Mistakes', choices: [[1, 'Gentle: show a wrong square straight away'], [0, 'Classic: don’t show mistakes']], default: 1 },
+    { key: 'mistakes', label: 'Mistakes', choices: [[1, 'Gentle: put a wrong square right, and say why'], [0, 'Classic: don’t show mistakes']], default: 1 },
   ],
   newRecipe(seed, opts = {}) {
     const s = (Number(seed) >>> 0) & 0x7fffffff, z = SIZES.includes(Number(opts.size)) ? Number(opts.size) : 5, m = opts.mistakes === 0 ? 0 : 1;
