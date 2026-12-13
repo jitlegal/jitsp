@@ -231,6 +231,8 @@ const memory = {
   blurb: 'Turn over two cards to find the matching pairs',
   usesPicture: false, zoomable: false, noun: 'memory game', unit: 'pairs',
   tip: 'Tap a card to turn it over, then tap another. Matching pairs stay face up.',
+  keys: 'Arrow keys move between cards, Enter turns a card over, H for help.',
+  css: 'css/memory.css',
   options: [{ key: 'pairs', label: 'How many cards?', choices: [[6, '6 pairs (gentle)'], [10, '10 pairs'], [15, '15 pairs']], default: 6 }],
   newRecipe(seed, opts = {}) {
     const p = PAIRS.includes(Number(opts.pairs)) ? Number(opts.pairs) : 6;

@@ -15,6 +15,11 @@ export default {
   id: 'solitaire',                 // short, stable: it is stored in links, saves and backups
   name: 'Solitaire', emoji: '🃏',
   blurb: 'Classic patience — tap a card to move it',
+  noun: 'deal', unit: 'cards',     // "Another deal", "Send this deal to family"
+  tip: 'Tap a card and it moves to the best place — or drag it.',   // first-time "How to play" card
+  keys: 'Arrow keys move between piles, Enter plays a card, H for a hint, U to undo.',   // said when the game starts
+  daily: { draw: 1 },              // optional: makes it a daily game on the home screen, with these choices
+  css: 'css/solitaire.css',        // optional: its stylesheet (a string or a list); the shell adds the <link>
   usesPicture: false,              // true → the shell prepares a picture and passes it to load()
   zoomable: false,                 // default; an instance can report otherwise through hooks.onZoomable
 
@@ -29,6 +34,7 @@ export default {
   normalize(r) { … },
 
   title(recipe),                    // e.g. "Solitaire · deal 4821"
+  describe(recipe),                 // e.g. "draw one, 4 suits" (shown with shared links and the scrapbook)
   progressLabel(done, total),       // e.g. "12 of 52 cards home"
   finishText(recipe, seconds, stats) // e.g. "You won in 143 moves and 9 minutes!"
 
@@ -45,7 +51,7 @@ export default {
   state(),                // JSON-safe snapshot to resume later (called after every change)
   progress(),             // { done, total }
   get done(),             // finished?
-  help(),                 // the 💡 "Help me" button (always shown)
+  help(),                 // the 💡 Help button (always shown). First press: a nudge ("Press Help again and I'll …"); second press: do it
   undo?(),                // optional → shows ↩️ Undo
   tidy?(), setPeek?(on),  // optional → shows 🧹 Tidy / 👀 Show picture
   zoomIn?(), zoomOut?(), showAll?(),     // optional zoom controls (shown while zoomable)
@@ -76,3 +82,12 @@ onZoomable(bool)          show/hide zoom buttons
 - `normalize()` treats input as hostile. Text from the recipe is shown with textContent only.
 - No `innerHTML` with dynamic data. No network calls. No `Math.random` for anything shareable.
 - Saves are per shell: one game in progress at a time. state() must be small (< 50 KB).
+
+## Adding a game
+
+1. Write `js/games/<id>.js` (and `css/<id>.css` if it needs one, named in its `css` field).
+2. List it in `js/games/registry.js` (a `load()` line and its place in `GAMES`).
+3. Add its files to `SHELL` in `sw.js` and bump `CACHE`, so it works offline.
+
+Nothing else: the shell reads the name, choices, tip, keys, daily choices and stylesheet from the module.
+Write a `<id>-test.html` page for it too (see `memory-test.html`).

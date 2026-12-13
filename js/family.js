@@ -4,14 +4,15 @@
 import { LS, settings, streak, gameStreak, today, extras } from './store.js';
 import { publicBase, makeChallengeLink, unpackJSON, photoForLink, qrCanvas, copy, smsHref, mailHref, QR_MAX } from './share.js';
 import { gameOf, getGame } from './games/registry.js';
+import { cleanText, isIOS, installed as standalone } from './ui.js';
 
 const $ = s => document.querySelector(s);
 let ui = null;                 // { h, dialog, closeDialog, toast, announce, play, daily }
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 // ================= names, times and hints =================
-/** Same cleaning as net.js cleanName: no control, invisible or direction-changing characters; 24 characters at most. */
-export const cleanName = n => [...String(n ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '').replace(/\s+/g, ' ').trim()].slice(0, 24).join('');
+/** A player's name: one clean line, 24 characters at most (same rules as everywhere else in the app). */
+export const cleanName = n => cleanText(String(n ?? ''), 24);
 export const fmtTime = t => { if(t < 60) return 'under a minute'; const m = Math.round(t/60); return m < 60 ? `${m} min` : `${Math.floor(m/60)} hr${m % 60 ? ` ${m % 60} min` : ''}`; };
 const hintWords = h => h ? plural(h, 'hint') : 'no hints';
 /** Hints for a finished game: the game's own count when it keeps one, else the Help presses the shell counted. */
@@ -19,8 +20,6 @@ const hintsOf = g => { const s = (g.inst?.stats?.() || g.stats || {}); return Nu
 
 // ================= 1. install =================
 let bip = window.__bip || null;          // look.js catches the event early, before this module loads
-const standalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches;
-const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); bip = e; paintInstall(); });
 addEventListener('appinstalled', () => { bip = null; window.__bip = null; paintInstall(); ui?.toast('📲 Installed! Look for Family Puzzles on your home screen.', 6000); ui?.announce('Installed. Look for Family Puzzles on your home screen.'); });
 function paintInstall(){ const b = $('#installBtn'); if(b) b.classList.toggle('hidden', !bip || standalone()); }
@@ -123,6 +122,22 @@ function save(list){
   LS.set(CHAL, list.slice(0, MAX_CHAL));
 }
 const getChal = id => load().find(c => c.id === id) || null;
+/** For backups: every challenge that can be played again without its photo (photo jigsaws stay on this device). */
+export const exportChallenges = () => load().filter(c => !c.img).map(({ id, r, res, mine, at }) => ({ id, r, res, mine, at }));
+/** From a backup (untrusted): checked exactly like a link, merged with what is here. Returns how many were new. */
+export function importChallenges(list){
+  if(!Array.isArray(list)) return 0;
+  const mineNow = load(); let added = 0;
+  for(const c of list.slice(0, MAX_CHAL)){
+    if(!c || typeof c !== 'object' || !challengeOf(c.id)) continue;
+    const game = gameOf(c.r), r = game && game.normalize(c.r), res = cleanResults(c.res, true);
+    if(!r || !res) continue;
+    const have = mineNow.find(x => x.id === c.id);
+    if(have) have.res = merge(have.res, res);
+    else { mineNow.push({ id: c.id, r, res, mine: cleanResult(c.mine, true), at: Number.isFinite(c.at) ? Math.min(c.at, Date.now()) : 0, img: false }); added++; }
+  }
+  save(mineNow); return added;
+}
 function putChal(c){ const list = load().filter(x => x.id !== c.id); list.push(c); save(list); }
 /** Merge two result lists: everyone once, oldest first, the newest 8 kept. */
 function merge(a, b){

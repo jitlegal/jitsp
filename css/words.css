@@ -40,3 +40,4 @@
   .ws-word.found .ws-wtext{background:none}
 }
 .ws-portrait .ws-list{font-size:clamp(1em,2.6vw,1.35em)}
+.ws-side:focus-visible{outline:4px solid var(--gold,#e0a526);outline-offset:2px}

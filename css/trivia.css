@@ -40,3 +40,4 @@
 :root[data-motion=reduce] .tv-result{animation:none}
 @media (prefers-reduced-motion:reduce){.tv-result{animation:none}}
 @media (forced-colors:active){.tv-ans,.tv-result,.tv-fifty{border-color:ButtonText}.tv-num{forced-color-adjust:none;background:ButtonText;color:ButtonFace}.tv-ans.is-gone .tv-num{background:GrayText}}
+.tv:focus-visible{outline:4px solid var(--gold,#e0a526);outline-offset:-4px}

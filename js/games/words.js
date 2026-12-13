@@ -121,6 +121,8 @@ class WordSearch {
     this.gridEl.setAttribute('role', 'grid'); this.gridEl.setAttribute('aria-describedby', keys.id);
     this.board.append(this.svg, this.gridEl);
     this.side = document.createElement('div'); this.side.className = 'ws-side';
+    // the word list can outgrow its panel at large text sizes: a tab stop lets keyboard users scroll it
+    this.side.tabIndex = 0; this.side.setAttribute('role', 'region'); this.side.setAttribute('aria-label', 'Words to find');
     this.heading = document.createElement('h2'); this.heading.className = 'ws-title';
     this.list = document.createElement('ul'); this.list.className = 'ws-list'; this.list.setAttribute('aria-label', 'Words to find');
     this.side.append(this.heading, this.list);
@@ -359,6 +361,9 @@ const words = {
   blurb: 'Find the hidden words — big letters, friendly themes',
   usesPicture: false, zoomable: false, noun: 'word search', unit: 'words',
   tip: 'Tap the first letter of a word, then its last letter — or slide your finger across it.',
+  keys: 'Arrow keys move, Enter marks the first and then the last letter of a word, H for help.',
+  daily: { size: 10, theme: 'any' },   // the daily one uses these choices (shown on the home screen)
+  css: 'css/words.css',
   options: [
     { key: 'size', label: 'How big?', choices: [[8, 'Gentle (8×8, words go across and down)'], [10, 'Classic (10×10, also diagonal)'], [12, 'Challenge (12×12, also backwards)']], default: 8 },
     { key: 'theme', label: 'Theme', choices: [['any', 'Surprise me'], ...THEMES.map(t => [t.id, t.name])], default: 'any' },

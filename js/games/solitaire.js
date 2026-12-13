@@ -789,6 +789,9 @@ const solitaire = {
   id: 'solitaire', name: 'Solitaire', emoji: '🃏',
   blurb: 'Classic patience — tap a card to move it',
   tip: 'Tap a card and it moves to the best place — or drag it. Tap the pile in the top-left corner to turn over new cards. 💡 Help shows a good move.',
+  keys: 'Arrow keys move between piles, Enter plays a card, D deals, H for a hint, U to undo.',
+  daily: { draw: 1 },   // the daily one uses these choices (shown on the home screen)
+  css: 'css/solitaire.css',
   usesPicture: false, zoomable: false,
   options: [
     { key: 'draw', label: 'Turn over', choices: [[1, 'One card (easier)'], [3, 'Three cards']], default: 1 },

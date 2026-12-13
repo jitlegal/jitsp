@@ -13,6 +13,7 @@ export default {
   id: 'jigsaw', name: 'Jigsaw', emoji: '🧩', blurb: 'Your photos or painted pictures, 6 to 1000 pieces',
   usesPicture: true, noun: 'jigsaw puzzle', unit: 'pieces',
   tip: 'Tap a piece, then tap where it goes — or drag it.',
+  keys: 'Arrow keys pick and move a piece, Enter drops it, N for the next piece, H for help.',
   options: [],                         // the shell has its own picture + piece-count choosers for jigsaws
 
   newRecipe(seed, { src, n }){ return { g:'jigsaw', src, n, k: seed|0 }; },

@@ -65,11 +65,11 @@ async function compact(blob){
 
 /**
  * Build a backup. Returns {bytes, code|null, summary}.
- * data: {album:[...], current:{recipe,state,seconds}|null, currentImage:Blob|null, streak, settings}
+ * data: {album:[...], currents:[{recipe,state,seconds,image}], streak, settings, playlists, challenges}
  */
-export async function exportBackup({ album, currents = [], streak, settings, playlists }){
+export async function exportBackup({ album, currents = [], streak, settings, playlists, challenges }){
   const blobs = [], add = async b => { const u = await compact(b); blobs.push(u); return blobs.length-1; };
-  const m = { v:2, at: Date.now(), streak, settings, album: [], ...(playlists ? { pl: playlists } : {}) };
+  const m = { v:2, at: Date.now(), streak, settings, album: [], ...(playlists ? { pl: playlists } : {}), ...(challenges?.length ? { ch: challenges } : {}) };
   for(const it of album){
     const e = { id: it.id, d: it.date, t: it.title, r: it.recipe, s: it.seconds };
     if(!regenerable(it.recipe) && it.full) e.i = await add(it.full);
@@ -112,6 +112,7 @@ export async function importBackup(input){
   for(const sz of m.sizes || []){ if(!blobArea || off+sz > blobArea.length) throw new Error('damaged'); blobs.push(new Blob([blobArea.subarray(off, off+sz)])); off += sz; }
   return {
     streak: m.streak, settings: m.settings, playlists: m.pl && typeof m.pl === 'object' ? m.pl : null,
+    challenges: Array.isArray(m.ch) ? m.ch.slice(0, 20) : null,           // checked again by family.importChallenges
     album: (Array.isArray(m.album) ? m.album : []).map(e => ({ id: e.id, date: e.d, title: e.t, recipe: e.r, seconds: e.s, image: Number.isInteger(e.i) ? blobs[e.i] || null : null })),
     currents: (Array.isArray(m.curs) ? m.curs : m.cur ? [m.cur] : []).slice(0, 12).filter(c => c && typeof c === 'object').map(c => ({ recipe: c.r, seconds: c.s,
       state: typeof c.p === 'string' && Number.isInteger(c.n) && c.n > 0 && c.n <= 1000 ? { v: c.v === 2 ? 2 : 1, p: unpackState(c.p, c.n) } : (c.j && typeof c.j === 'object' ? c.j : undefined),

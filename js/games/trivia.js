@@ -479,6 +479,7 @@ class Trivia {
       list.append(li);
     });
     this.card.replaceChildren(el('p', 'tv-meta', `${TOPIC.get(this.recipe.t)?.name || 'A bit of everything'} · ${n} questions`), h, el('p', 'tv-cheer', cheer(c, n)), list);
+    this.root.tabIndex = 0;                // the answer review is long: keyboard users can scroll it (it has no buttons)
   }
   _key(e) {
     if (!this.ids || this.fin || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -516,6 +517,8 @@ const trivia = {
   usesPicture: false, zoomable: false, noun: 'trivia quiz', unit: 'questions',
   tip: 'Tap the answer you think is right. 💡 Help takes away two wrong answers.',
   keys: 'Press 1, 2, 3 or 4 to answer, Enter or N for the next question, H for 50:50.',
+  daily: { length: 10, topic: 'any' },   // the daily one uses these choices (shown on the home screen)
+  css: 'css/trivia.css',
   options: [
     { key: 'length', label: 'How many questions?', choices: [[5, '5 questions (quick)'], [10, '10 questions'], [15, '15 questions (a long one)']], default: 10 },
     { key: 'topic', label: 'Topic', choices: [['any', 'A bit of everything'], ...TOPICS.map(([id, , name]) => [id, name])], default: 'any' },

@@ -407,6 +407,9 @@ const tiles = {
   blurb: 'Match pairs of free tiles until the table is clear',
   usesPicture: false, zoomable: false, noun: 'tile puzzle', unit: 'pairs',
   tip: 'Tap two matching tiles that are free: nothing on top, and an open left or right side.',
+  keys: 'Arrow keys move between free tiles, Enter picks a tile, H for help, U to undo, S to shuffle.',
+  daily: { layout: 'gentle' },   // the daily one uses these choices (shown on the home screen)
+  css: 'css/tiles.css',
   options: [
     { key: 'layout', label: 'Layout', choices: [['gentle', 'Gentle (72 tiles)'], ['classic', 'Classic (120 tiles)'], ['tower', 'Tower (112 tiles)']], default: 'gentle' },
     { key: 'hints', label: 'Free tiles', choices: [[1, 'Highlight free tiles'], [0, 'Don’t highlight']], default: 1 },

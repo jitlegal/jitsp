@@ -803,6 +803,7 @@ const spider = {
   blurb: 'Build king down to ace in one suit to clear the table — calm and roomy',
   tip: 'Put each card on one a step higher (8 on 9, any suit). Cards of one suit in order move together, and a full king-to-ace run of one suit clears away by itself. Stuck? Tap the stock to deal a new row. 💡 Help shows a good move.',
   keys: 'Arrow keys move between piles, Enter plays a card, D deals a new row, H for a hint, U to undo.',
+  css: ['css/cards2.css', 'css/spider.css'],
   usesPicture: false, zoomable: false, noun: 'game of Spider', unit: 'runs',
   options: [
     { key: 'suits', label: 'Suits', choices: [[1, 'One suit (Gentle)'], [2, 'Two suits (Classic)'], [4, 'Four suits (Challenge)']], default: 1 },

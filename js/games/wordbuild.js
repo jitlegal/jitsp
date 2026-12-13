@@ -472,6 +472,8 @@ const wordbuild = {
   usesPicture: false, zoomable: false, noun: 'word puzzle', unit: 'words',
   tip: 'Tap letters to spell a word, then press ✓ Enter. Fill every row of boxes — other real words are bonus words. 💡 Help shows the next letter.',
   keys: 'Type the letters, Backspace to take one back, Enter to check, Escape to clear, 0 to shuffle, question mark for help.',
+  daily: { level: 'gentle' },   // the daily one uses these choices (shown on the home screen)
+  css: 'css/wordbuild.css',
   options: [
     { key: 'level', label: 'How hard?', choices: [['gentle', 'Gentle (6 letters, 6 words)'], ['classic', 'Classic (7 letters, 8 words)'], ['challenge', 'Challenge (7 letters, 10 words)']], default: 'gentle' },
   ],

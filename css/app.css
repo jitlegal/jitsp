@@ -333,3 +333,8 @@ fieldset.opt-group legend{font:600 21px var(--title);margin:0 0 6px;padding:0}
 .tune-moods button{background:#fff;border:3px solid var(--line)}
 .tune-moods button.on{border-color:var(--ok);background:#eef7ee;font-weight:700}
 .find-list li>button.on{border:3px solid var(--ok);background:#eef7ee}
+/* game choices: an optional "How to play" before starting */
+.how-to{margin:10px 0 4px;border:2px solid var(--line);border-radius:14px;padding:0 14px;background:#fff}
+.how-to summary{font-weight:700;cursor:pointer;min-height:48px;display:flex;align-items:center}
+.how-to p{margin:0 0 12px}
+:root[data-contrast=high] .how-to{border:3px solid #000}

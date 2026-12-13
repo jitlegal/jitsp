@@ -393,6 +393,9 @@ const sudoku = {
   blurb: 'Fill the grid with 1 to 9 — gentle hints, big numbers',
   usesPicture: false, zoomable: false, noun: 'Sudoku puzzle', unit: 'squares',
   tip: 'Tap a square, then tap a number. ✏️ Notes lets you pencil in ideas.',
+  keys: 'Arrow keys move, type 1 to 9 to fill a square, N for notes, H for help, U to undo.',
+  daily: { level: 'easy' },   // the daily one uses these choices (shown on the home screen)
+  css: 'css/sudoku.css',
   options: [
     { key: 'level', label: 'How hard?', choices: LEVELS.map(([id, name]) => [id, name]), default: 'gentle' },
     { key: 'mistakes', label: 'Mistakes', choices: [[1, 'Gently show mistakes'], [0, 'Don’t show mistakes']], default: 1 },
